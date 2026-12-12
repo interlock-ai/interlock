@@ -4,6 +4,22 @@ Short entries: done, decided, blocked. Newest first.
 
 ---
 
+## 2026-12-09 — typecheck analyzer
+
+- **Task expanded before starting,** from #114: which runs type-check, the slot and its dependencies, identity, configuration, and the edge cases with their tests. The two typecheck analyzer tasks were already one.
+- **Decided — only a run of a hot pair type-checks.** The pool is already the scheduler's hot set (ADR-0005: a pair enters the pool once the pre-filter marks it), so `PairRunRequest.escalated` is that set's answer at launch; a run not escalated leaves `needsSlot` analyzers out and is keyed on what ran. Escalation is decided from a run's merge, so a newly hot pair is queued again at once under a new `pair.scheduled` reason, `escalated` — additive to the event's wire format — caused by its `run.escalated`.
+- **Decided — the dependency checkout is the repository's own,** captured into the shadow as it stands, uncommitted manifest edits included, since what is installed follows the files on disk. A pair whose merged tree's dependency files differ gets no slot, and its type check is `infra-failure` until an install catches up.
+- **Decided — one typecheck Finding per key,** the pair unordered, the rule, the file reported in, the name read and the compiler's code; never a line. Several under one key in a run keep the first: the same stale name read twice in a file is one thing to fix. Content is the compiler's message without its position and each span's text, so a dismissal lasts while the code stands and an edit above it moves nothing.
+- **Decided — reconciliation and dismissal by a key per kind** (`findingKey`, `findingContent` in core), each kind only where its analyzer ran: a run of a pair not escalated must not resolve the type errors already open on it. Typecheck Findings are now dismissable.
+- **Decided — a configuration error only in the merge is `merge-breaks-tsconfig`,** confidence 0.5, no branch named; warnings are not reported. Its output names the file, and it claims no location, since the compiler gives an offset and no line.
+- **Decided — an analyzer names its tools** (`Analyzer.tools`, `typescript 6.0.3`), part of its verdict key and the run's, so a compiler upgrade judges content again; an analyzer with none keeps its keys.
+- **Decided — the daemon owns the registry, the differ and a pool per repository,** made again when the shadow registry hands a run a rebuilt shadow; a slot's eviction releases its service, and the registry closes after the scheduler stops. Attribution's compiler is loaded as the daemon starts, not awaited, so the first attribution does not pay it on a run.
+- **Mutation: 30 mutations, 26 caught at first; then 30.** Over the analyzer's outcome mapping, its configuration filter and grouping, the key and content, the per-kind identity, the escalated run's analyzers and keys, the tool fingerprint, per-kind reconciliation, the slot and its dependency check, the scheduler's escalated flag and follow-up, and the daemon's wiring. Survivors, all missing tests and none equivalent: a run superseded between the check and attribution, a configuration warning, the tool fingerprint of the run's own key (a mutation the harness first failed to apply after formatting), and a slot's eviction releasing its service — tested once the wiring moved to `daemon/src/typecheck.ts`, where a pool of one slot can be made to evict.
+- **Measured — the demo through a daemon:** the M3 rename case, edit to typecheck Finding through the check route, 3.1–3.3 s for the whole test, the daemon's start included (Node 26.4.0, 3 runs). M3 allows three minutes.
+- **Checked — `pnpm verify:static` and `test:untouched` pass; the full suite with coverage, Docker 29.9 running, as a non-root user on Node 26.4.0:** 2,284 pass and no floor is missed; the two failures are the git 2.43 stale-snapshot cases in `speculative-merge.test.ts`, untouched here. `typecheck-analyzer.ts` 98.3 % statements, 92.1 % branches.
+- **Blocked — the analyzer's floor in the fixture suite** edits `eval/`, which needs a maintainer's approval (hard rule 6), so the task stays unticked. Not built: twins through a daemon, since a check cannot tell a pair not yet checked in its slot from one checked clean; the core suite runs every twin through the analyzer in a slot.
+- **Flagged for a human — config still requires `sandbox.enabled` for `analyzers.typecheck`,** written when the type check was to run in the sandbox. Under ADR-0008 it runs in-process and executes nothing from a tree, so the rule no longer protects anything, but it is a security-posture rule, left as it is.
+
 ## 2026-12-09 — attribution engine, from the second review of #98
 
 - **Taken over to finish.** The branch is #98's commits as they stood, merged with `dev` — conflicts only in `analyzers/index.ts`, both exports kept, and this log — and the review's three points on top. The two typecheck analyzer tasks this branch and `dev` each added are folded into one, keeping both's Done when.
@@ -13,6 +29,10 @@ Short entries: done, decided, blocked. Newest first.
 - **Review (CodeRabbit) — five fixed, two left.** Fixed: overload groups append in place rather than copying each group per signature; a call whose name the file also binds locally — a parameter shadowing an import — names no branch rather than the import's module; the referencing trail's line and column come from one token; a committed branch's ChangeSet naming another head than the one merged is stale; a file that already exported the name is never a move's destination, so the change reads as a removal. Left, each only an unattributed Finding and never a wrong branch: a tuple rest parameter's arity, and an alias exported on a separate line. Each fix has a test, and each test fails with its fix reverted.
 - **Mutation: 5 mutations over the two new decisions, 5 caught.**
 - **Checked — `pnpm verify:static` and `test:untouched` pass; the full suite with coverage, Docker 29.9 running, as a non-root user on Node 26.4.0:** 2,235 pass and no floor is missed; the two failures are the git 2.43 stale-snapshot cases in `speculative-merge.test.ts`, untouched here.
+
+## 2026-12-03 — typecheck analyzer
+
+- **Blocked:** "Typecheck analyzer in the pipeline" (#114) needs the attribution engine (#94, PR #98) in `dev`; PR #98 is still open and `dev` has no `attribution.ts`, so the task is not started.
 
 ## 2026-11-24 — infra failure handling
 

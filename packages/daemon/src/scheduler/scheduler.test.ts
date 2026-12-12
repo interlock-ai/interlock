@@ -849,6 +849,95 @@ describe('scheduler', () => {
       expect(scheduler.stats.escalationRate).toBe(1);
     });
 
+    it('runs a newly hot pair again at once in its slot, and every later run of it there', async () => {
+      make();
+      const { x, pair } = clean('file');
+      const runs: boolean[] = [];
+      // Keyed as the pipeline keys it: a run in the slot judged more.
+      answer = (request) => {
+        runs.push(request.escalated);
+        return analysed(request, request.escalated ? 'c:slot' : 'c', true);
+      };
+
+      await changed(x);
+      clock.advance(2_000);
+      await settle();
+      expect(runs).toEqual([false, true]);
+      const [escalated] = published('run.escalated');
+      const followUp = published('pair.scheduled').at(-1)!;
+      expect(followUp.payload).toMatchObject({ mergePairId: pair.pair.id, reason: 'escalated' });
+      expect(followUp.causedBy).toBe(escalated!.id);
+
+      // Hot now: the next change runs in the slot straight away, once.
+      answer = (request) => {
+        runs.push(request.escalated);
+        return analysed(request, request.escalated ? 'd:slot' : 'd', true);
+      };
+      await changed(x);
+      clock.advance(2_000);
+      await settle();
+      expect(runs).toEqual([false, true, true]);
+      expect(
+        published('pair.scheduled').filter(
+          (record) => (record.payload as { reason: string }).reason === 'escalated',
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('escalates a pair holding a Finding whatever its overlap, as after a restart', async () => {
+      make();
+      const [x, y] = [branch(), branch()];
+      plans.set(x, {
+        candidates: [{ ...candidate(x, y, 'none'), openFindings: true }],
+        declined: 0,
+      });
+      const runs: boolean[] = [];
+      answer = (request) => {
+        runs.push(request.escalated);
+        return analysed(request, request.escalated ? 'c:slot' : 'c', true);
+      };
+
+      await changed(x);
+      clock.advance(2_000);
+      await settle();
+
+      expect(published('run.escalated')[0]!.payload).toMatchObject({ reason: 'open-findings' });
+      expect(runs).toEqual([false, true]);
+    });
+
+    it('answers a check of a pair it makes hot with the run in the slot', async () => {
+      make();
+      answer = (request) => analysed(request, request.escalated ? 'c:slot' : 'c', true);
+
+      const outcome = await scheduler.check(candidate(branch(), branch(), 'file'));
+
+      expect(outcome).toMatchObject({ kind: 'landed', result: { contentKey: 'c:slot' } });
+      // Waited on, so ahead of the queue like the check it answers.
+      expect(published('pair.scheduled').at(-1)!.payload).toMatchObject({ reason: 'escalated' });
+    });
+
+    it('gives a pair it defers no slot, and no run in one', async () => {
+      make({ poolSize: 1 });
+      const first = clean('file');
+      const second = clean('file');
+      const slotted = new Map<string, boolean[]>();
+      answer = (request) => {
+        const key = request.candidate.pair.key;
+        slotted.set(key, [...(slotted.get(key) ?? []), request.escalated]);
+        return analysed(request, `${key}:${String(request.escalated)}`, true);
+      };
+      await changed(first.x);
+      clock.advance(2_000);
+      await settle();
+      await changed(second.x);
+      clock.advance(2_000);
+      await settle();
+
+      expect(slotted.get(first.pair.pair.key)).toEqual([false, true]);
+      expect(slotted.get(second.pair.pair.key)).toEqual([false]);
+      expect(scheduler.stats.deferred).toBe(1);
+    });
+
     it('never escalates without an overlap reason, or a conflicted merge', async () => {
       make();
       const cases = [clean('unknown'), clean('none', true)];
@@ -1192,6 +1281,18 @@ describe('scheduler', () => {
       await expect(scheduler.check(candidate(branch(), branch(), 'file'))).rejects.toMatchObject({
         code: 'DAEMON_UNREACHABLE',
       });
+    });
+
+    it('rejects a check whose run lands hot after it stops, with no follow-up to hand it to', async () => {
+      make();
+      const checking = scheduler.check(candidate(branch(), branch(), 'file'));
+      await settle();
+
+      const stopping = scheduler.stop();
+      held[0]!.resolve(analysed(held[0]!.request, 'c', true));
+      await stopping;
+
+      await expect(checking).rejects.toMatchObject({ code: 'DAEMON_UNREACHABLE' });
     });
 
     it('stops listening, cancels debounces, and waits for runs in flight', async () => {

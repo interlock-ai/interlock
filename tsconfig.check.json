@@ -14,7 +14,9 @@
       "@interlock/core": ["./packages/core/src/index.ts"],
       "@interlock/core/*": ["./packages/core/src/*"],
       "@interlock/daemon": ["./packages/daemon/src/index.ts"],
-      "@interlock/mcp-server": ["./packages/mcp-server/src/index.ts"]
+      "@interlock/mcp-server": ["./packages/mcp-server/src/index.ts"],
+      "@interlock/cli": ["./packages/cli/src/index.ts"],
+      "@interlock/cli/client": ["./packages/cli/src/client/index.ts"]
     }
   },
   "include": [

@@ -1,0 +1,75 @@
+import { sep } from 'node:path';
+import type { AnalysisState, DaemonClient } from '@interlock/cli/client';
+import { isInterlockError } from '@interlock/shared';
+import type { AgentSession, BranchRef, Finding, Repo } from '@interlock/shared';
+
+/**
+ * What the daemon said on one poll, for the folders open in the editor.
+ *
+ * Read whole on every poll and never patched: the daemon is the only source of
+ * truth, and a view assembled from deltas drifts from it the first time a poll
+ * is missed.
+ */
+export type Snapshot =
+  | { readonly state: 'stopped'; readonly takenAt: Date }
+  | { readonly state: 'noFolder'; readonly takenAt: Date }
+  | { readonly state: 'unwatched'; readonly takenAt: Date }
+  /** A daemon that answered with something this build cannot use: a refused token, another protocol. */
+  | { readonly state: 'error'; readonly message: string; readonly takenAt: Date }
+  | Watching;
+
+export interface Watching {
+  readonly state: 'watching';
+  readonly repo: Repo;
+  readonly branches: readonly BranchRef[];
+  readonly sessions: readonly AgentSession[];
+  /** Open ones first, most severe first, then stale ones: the daemon's order. */
+  readonly findings: readonly Finding[];
+  readonly analysis: AnalysisState;
+  readonly takenAt: Date;
+}
+
+/**
+ * Ask the daemon about the repository the open folders belong to.
+ *
+ * A folder belongs to a repository when it is the repository's root, any of
+ * its worktrees, or a directory inside one of them; the first match wins, as
+ * an editor with folders from two repositories shows the first.
+ *
+ * @param folders The editor's folders, resolved through symlinks: the daemon's
+ *        paths are git's, which are.
+ */
+export async function readSnapshot(
+  connect: () => Promise<DaemonClient>,
+  folders: readonly string[],
+  now: () => Date = () => new Date(),
+): Promise<Snapshot> {
+  try {
+    const client = await connect();
+    if (folders.length === 0) return { state: 'noFolder', takenAt: now() };
+    const repos = await client.repos();
+    for (const repo of repos) {
+      const branches = await client.branches(repo.id);
+      const roots = [repo.rootPath, ...branches.flatMap((b) => b.worktreePath ?? [])];
+      if (!folders.some((folder) => roots.some((root) => within(folder, root)))) continue;
+      const [sessions, findings, analysis] = await Promise.all([
+        client.sessions(repo.id),
+        client.findings(repo.id),
+        client.analysis(repo.id),
+      ]);
+      return { state: 'watching', repo, branches, sessions, findings, analysis, takenAt: now() };
+    }
+    return { state: 'unwatched', takenAt: now() };
+  } catch (error) {
+    if (isInterlockError(error) && error.code === 'DAEMON_UNREACHABLE') {
+      return { state: 'stopped', takenAt: now() };
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    return { state: 'error', message, takenAt: now() };
+  }
+}
+
+/** Whether `path` is `root` or inside it, by whole path segments. */
+export function within(path: string, root: string): boolean {
+  return path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
+}

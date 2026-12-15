@@ -36,7 +36,7 @@ export default tseslint.config(
         // inferred project with no `@types/node`, and every `process` reference
         // lints as an error.
         project: [
-          './packages/{shared,core,daemon,mcp-server,cli}/tsconfig.json',
+          './packages/{shared,core,daemon,mcp-server,cli,vscode}/tsconfig.json',
           './tsconfig.check.json',
         ],
         tsconfigRootDir: import.meta.dirname,
@@ -108,6 +108,23 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-non-null-assertion': 'off',
       'no-console': 'off',
+    },
+  },
+
+  // VS Code loads an extension with `require`; this one file is the CommonJS
+  // entry that hands the ES modules the API, and belongs to no tsconfig.
+  {
+    files: ['packages/vscode/main.cjs'],
+    ...tseslint.configs.disableTypeChecked,
+    languageOptions: {
+      ...tseslint.configs.disableTypeChecked.languageOptions,
+      sourceType: 'commonjs',
+      globals: { require: 'readonly', exports: 'writable' },
+    },
+    // `require('vscode')` is the only way the API is served, which is why the file exists.
+    rules: {
+      ...tseslint.configs.disableTypeChecked.rules,
+      '@typescript-eslint/no-require-imports': 'off',
     },
   },
 

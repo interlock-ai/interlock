@@ -32,8 +32,7 @@ A VS Code extension, `packages/vscode`, that is a thin client of the localhost
 API through the CLI's own `DaemonClient`, and drives the daemon's lifecycle by
 running the `interlock` command on the user's Node. It polls the API every two
 seconds and renders what it gets as native tree views, a status-bar item and
-editor line highlights. It is run from source or installed from a `.vsix`; it is
-not published.
+editor line highlights. It runs from the source tree and is not published.
 
 One route is added for it, `GET /api/repos/:id/findings`, with
 `GET /api/findings/:id` beside it. Both were already the API's documented shape,
@@ -52,6 +51,12 @@ package that renders repository content: excerpts and titles are written by
 whoever writes the branches. VS Code renders tree labels as text, and tooltips
 are built with `appendText` and `appendCodeblock` and never marked trusted, so
 an excerpt cannot become a link or a command.
+
+The program it runs and the data dir it reads are machine settings, which a
+workspace's `.vscode/settings.json` cannot set: otherwise a cloned repository
+could name the binary a click on **Start Interlock** runs. Running the CLI makes
+the extension's runner a fourth place Interlock starts a process, listed beside
+the others in the call-site check.
 
 **Committed to:** the extension never writes to a watched repository, never
 reads the store, and binds nothing. It opens files in the user's own worktrees

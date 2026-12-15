@@ -9,9 +9,10 @@
 #   scripts/demo/08-editor-sidebar.sh reset    <directory>   both back to clean
 #   scripts/demo/08-editor-sidebar.sh stop     <directory>   stop the daemon
 #
-# The daemon keeps its state where INTERLOCK_DATA_DIR says, ~/.interlock by
-# default, which is where the sidebar looks; `interlock daemon stop --purge`
-# removes it afterwards.
+# Everything lives under <directory>: the repository, the daemon's state and
+# the editor profile the sidebar runs in, so an Interlock already set up on
+# this machine is neither read nor changed, and removing the directory after
+# `stop` removes all of it.
 set -euo pipefail
 
 usage() {
@@ -39,6 +40,12 @@ root="$(cd "$2" && pwd)"
 repo="$root/shop"
 alice="$root/shop-alice"
 bob="$root/shop-bob"
+# Beside the repository, never inside it: the daemon refuses a data dir in a
+# repository it watches.
+export INTERLOCK_DATA_DIR="$root/interlock-data"
+# A VS Code profile of its own, which is where a data dir is set: the setting
+# is machine-scoped, so the repository's own settings cannot.
+profile="$root/vscode-profile"
 
 # The demo shows what git does, not what one user's aliases, hooks or
 # identity do.
@@ -97,14 +104,15 @@ EOF
     git -C "$repo" worktree add -q -b bob "$bob"
 
     interlock init "$repo"
-    # A running daemon reads its watch list at start, so it restarts.
-    if interlock daemon status >/dev/null 2>&1; then interlock daemon stop; fi
     interlock daemon start
+    mkdir -p "$profile/User"
+    node -e 'process.stdout.write(JSON.stringify({ "interlock.dataDir": process.argv[1] }, null, 2) + "\n")' \
+      "$INTERLOCK_DATA_DIR" >"$profile/User/settings.json"
     cat <<EOF
 
 Open the sidebar on the repository:
 
-  code --extensionDevelopmentPath="$checkout/packages/vscode" "$repo"
+  code --user-data-dir="$profile" --extensionDevelopmentPath="$checkout/packages/vscode" "$repo"
 EOF
     ;;
 
@@ -140,6 +148,7 @@ EOF
 
   stop)
     interlock daemon stop
+    echo "stopped; remove $root to delete the demo and everything it kept"
     ;;
 
   *)

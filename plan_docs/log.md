@@ -11,6 +11,7 @@ Short entries: done, decided, blocked. Newest first.
 - **Decided — machine-scoped settings.** `interlock.nodePath` and `interlock.dataDir` cannot be set by a workspace's `.vscode/settings.json`; otherwise a cloned repository names the binary **Start Interlock** runs.
 - **Open — not yet seen in a real VS Code window.** This container has no display; the views, status bar and highlights were asserted through the fake host. The first run in a real editor is owed before the demo, and anything it shows differently is a bug against this task.
 - **Found — the editor cannot import `vscode` from an ES module.** VS Code serves its API to `require` only, so `main.cjs` takes it and passes it in; the API being a parameter is also what lets the suite run the extension on a fake editor.
+- **From CodeRabbit on #134:** the sidebar said "no conflicts" before anything was judged, so the analysis route now answers `checking` and the sidebar shows _Checking…_ until it is false, and a warning rather than a clean result while a pair is failing. Also: `init` serialises concurrent writes to `config.json` under a lock of its own, keeps the mode under any umask, reads a BOM, refuses a data dir inside any listed repository, and carries `--data-dir` into the commands it prints; Watch This Folder always restarts the daemon with one CLI for every step; a command's refresh reads again after a poll already out; a link in a worktree cannot open a file outside it; the demo keeps its state and editor profile under its own directory.
 
 ## 2026-12-12 — build analyzer
 

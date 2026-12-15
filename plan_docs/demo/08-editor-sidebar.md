@@ -10,25 +10,27 @@ This repository built (`pnpm install && pnpm build`), Node 24 or later on `PATH`
 scripts/demo/08-editor-sidebar.sh setup /tmp/interlock-sidebar
 ```
 
-It builds a small TypeScript repository, `shop`, with two worktrees beside it, watches it, and starts the daemon:
+It builds a small TypeScript repository, `shop`, with two worktrees beside it, watches it, and starts the daemon. Everything goes under the one directory, including the daemon's state and a VS Code profile set to read it, so an Interlock already on the machine is left alone:
 
 ```
-/tmp/interlock-sidebar/shop          main
-/tmp/interlock-sidebar/shop-alice    alice
-/tmp/interlock-sidebar/shop-bob      bob
+/tmp/interlock-sidebar/shop              main
+/tmp/interlock-sidebar/shop-alice        alice
+/tmp/interlock-sidebar/shop-bob          bob
+/tmp/interlock-sidebar/interlock-data    the daemon's state
+/tmp/interlock-sidebar/vscode-profile    the editor profile
 ```
 
 ```
-Watching /tmp/interlock-sidebar/shop, listed in /home/you/.interlock/config.json.
+Watching /tmp/interlock-sidebar/shop, listed in /tmp/interlock-sidebar/interlock-data/config.json.
 Start the daemon to begin: `interlock daemon start`.
-The daemon started: pid 9327, port 47317, data dir /home/you/.interlock
+The daemon started: pid 9327, port 47317, data dir /tmp/interlock-sidebar/interlock-data
 
 Open the sidebar on the repository:
 
-  code --extensionDevelopmentPath="/path/to/interlock/packages/vscode" "/tmp/interlock-sidebar/shop"
+  code --user-data-dir="/tmp/interlock-sidebar/vscode-profile" --extensionDevelopmentPath="/path/to/interlock/packages/vscode" "/tmp/interlock-sidebar/shop"
 ```
 
-Run the `code` line. Click the Interlock icon, two rings, in the activity bar. **Conflicts** says _No conflicts — 3 branches watched_ and the status bar says _Interlock: no conflicts_.
+Run the `code` line. Click the Interlock icon, two rings, in the activity bar. **Conflicts** says _Checking branches…_ for a moment, then _No conflicts — 3 branches watched_, and the status bar says _Interlock: no conflicts_.
 
 ## Part 1 — Both edit the same line
 
@@ -89,6 +91,6 @@ It names whose change started it, and shows both halves.
 scripts/demo/08-editor-sidebar.sh stop /tmp/interlock-sidebar
 ```
 
-The sidebar says Interlock is not running and offers **Start Interlock**. `interlock daemon stop --purge` removes everything the demo stored.
+The sidebar says Interlock is not running and offers **Start Interlock**. Removing `/tmp/interlock-sidebar` removes everything the demo made and stored.
 
 Recorded on Linux with git 2.43.0, Node 24.22.3 for the daemon, and the extension loaded through `main.cjs` on Node 22.23.5 against the fake editor host the sidebar's tests use; the trees above are that host's rendering. Timings are from that run.

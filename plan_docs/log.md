@@ -7,6 +7,10 @@ Short entries: done, decided, blocked. Newest first.
 ## 2026-12-15 — editor sidebar moved ahead
 
 - **Decided — reorder:** three M6 tasks run now, ahead of M4 and M5: _Open Findings over the API_, the watching half of `interlock init`, and a new _Editor sidebar_ (ADR-0009). The daemon raises Findings in the background and nothing showed them; `interlock check` re-runs a pair when asked, so it cannot show that anything was found unasked. M3's remaining tasks and M4 onward are unchanged.
+- **Done — all three.** The sidebar was driven end to end against a real daemon with the editor faked, and loaded through `main.cjs` on Node 22, the editor host's generation, against a daemon the real CLI started: an edit conflict reached it within a few seconds and a rename-vs-call type error in about five, with no Docker. Demo in `demo/08-editor-sidebar.md`.
+- **Decided — machine-scoped settings.** `interlock.nodePath` and `interlock.dataDir` cannot be set by a workspace's `.vscode/settings.json`; otherwise a cloned repository names the binary **Start Interlock** runs.
+- **Open — not yet seen in a real VS Code window.** This container has no display; the views, status bar and highlights were asserted through the fake host. The first run in a real editor is owed before the demo, and anything it shows differently is a bug against this task.
+- **Found — the editor cannot import `vscode` from an ES module.** VS Code serves its API to `require` only, so `main.cjs` takes it and passes it in; the API being a parameter is also what lets the suite run the extension on a fake editor.
 
 ## 2026-12-12 — build analyzer
 

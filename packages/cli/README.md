@@ -10,7 +10,7 @@ The `interlock` command. A thin client over the daemon's localhost API.
 | `interlock watch`                            | live findings in the terminal                                        |
 | `interlock check <A> <B>`                    | force a speculative merge of two branches now                        |
 | `interlock order`                            | recommended landing order                                            |
-| `interlock init`                             | set a repo up, including agent hooks                                 |
+| `interlock init [<path>]`                    | watch a repository                                                   |
 | `interlock daemon start\|stop\|status\|logs` | background service lifecycle (`stop --purge` wipes Interlock's data) |
 | `interlock doctor`                           | diagnose git, Docker, toolchain and permissions                      |
 

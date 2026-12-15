@@ -48,6 +48,14 @@ interlock daemon logs --follow   # what the daemon is doing
 interlock daemon autostart on    # start it at login (launchd or systemd)
 ```
 
+To see what it finds in VS Code as it finds it — conflicts coloured by severity, each branch's changes, and the lines in conflict highlighted — open your repository with the sidebar loaded:
+
+```bash
+code --extensionDevelopmentPath="$PWD/packages/vscode" /path/to/your/repo
+```
+
+See [`packages/vscode`](packages/vscode/README.md) for what it shows.
+
 Turning it off:
 
 ```bash
@@ -66,6 +74,7 @@ packages/
   daemon/        watcher, event bus, scheduler, SQLite store, localhost API
   mcp-server/    agent-facing MCP tools
   cli/           the `interlock` command
+  vscode/        VS Code sidebar: live conflicts, branches and activity
   dashboard/     React UI (branch map, conflict heatmap, evidence)
 eval/            evaluation harness, outside the workspace
 docs/            architecture and threat model

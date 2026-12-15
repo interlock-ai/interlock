@@ -21,8 +21,8 @@ a second of a Finding.
       **Done when:** a Finding the scheduler raised in the background is listed without anyone running `interlock check`; a dismissed or resolved one is not; an unknown repository is `REPO_NOT_FOUND` and an id that is no ULID is `API_REQUEST_INVALID`; both routes answer `GET` alone and sit behind the token like every other.
       **Constraints:** the list is the store's, not a re-run. A route that answered an empty list before anything had been judged would say "no conflicts" for "not looked yet"; the sidebar says which by reading `analysis` beside it.
 
-- [ ] **`interlock init`: watch a repository**
-      **Files:** `packages/cli/src/commands/init.ts`, `packages/cli/test/init.test.ts`
+- [x] **`interlock init`: watch a repository**
+      **Files:** `packages/cli/src/commands/init.ts`, `packages/daemon/src/watch-list.ts`, their tests
       **What:** the watching half of `interlock init`, split from the agent half below. It adds the repository holding a path (the current directory by default) to `repos` in the data dir's `config.json`, keeping every other key, and says that a running daemon picks it up on its next start. Moved ahead with the sidebar: watching a repository otherwise means hand-editing a JSON file, which no demo and no first run should need.
       **Done when:** a second run is a no-op that says so; a path in no repository, and a config file that does not parse or validate, are refused without writing anything; the file is replaced atomically and keeps its mode; the repository itself is never written — `user-repo-untouched` holds with `init` run against it.
 

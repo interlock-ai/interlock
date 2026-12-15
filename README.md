@@ -40,9 +40,7 @@ alias interlock="node $PWD/packages/cli/dist/main.js"
 Tell the daemon which repositories to watch, then run it in the background:
 
 ```bash
-mkdir -p -m 700 ~/.interlock
-echo '{ "repos": ["/path/to/your/repo"] }' > ~/.interlock/config.json
-
+interlock init /path/to/your/repo   # adds it to ~/.interlock/config.json
 interlock daemon start           # detached; logs to ~/.interlock/daemon.log
 interlock status                 # in-flight branches, dirty state, agent sessions
 interlock check feature-a feature-b   # merge a pair now and print what conflicts

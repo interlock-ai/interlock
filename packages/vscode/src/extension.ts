@@ -185,19 +185,26 @@ export async function activate(
     }
     polling = (async () => {
       clearTimeout(timer);
-      do {
-        again = false;
-        const folders = (api.workspace.workspaceFolders ?? []).map((f) => canonical(f.uri.fsPath));
-        const dataDir = settings().dataDir;
-        const snapshot = await readSnapshot(() => connect(dataDir), folders);
-        // Disposed while the daemon answered: nothing is left to draw on.
-        if (stopped) return;
-        render(snapshot);
-      } while (again);
-    })().finally(() => {
-      polling = null;
-      if (!stopped) timer = setTimeout(() => void poll(), settings().refreshMs);
-    });
+      try {
+        do {
+          again = false;
+          const folders = (api.workspace.workspaceFolders ?? []).map((f) =>
+            canonical(f.uri.fsPath),
+          );
+          const dataDir = settings().dataDir;
+          const snapshot = await readSnapshot(() => connect(dataDir), folders);
+          // Disposed while the daemon answered: nothing is left to draw on.
+          if (stopped) return;
+          render(snapshot);
+        } while (again);
+      } finally {
+        // Cleared in the same step as the last look at `again`: a refresh
+        // arriving after it starts a poll of its own rather than joining one
+        // that has already decided to stop.
+        polling = null;
+        if (!stopped) timer = setTimeout(() => void poll(), settings().refreshMs);
+      }
+    })();
     return polling;
   };
   const refresh = (): Promise<void> => poll(true);

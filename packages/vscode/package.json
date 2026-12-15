@@ -11,6 +11,12 @@
     "vscode": "^1.90.0"
   },
   "main": "./main.cjs",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Interlock starts the daemon by running a program, so it waits until the folder is trusted."
+    }
+  },
   "activationEvents": [
     "onStartupFinished"
   ],

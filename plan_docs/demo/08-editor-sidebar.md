@@ -30,7 +30,7 @@ Open the sidebar on the repository:
   code --user-data-dir="/tmp/interlock-sidebar/vscode-profile" --extensionDevelopmentPath="/path/to/interlock/packages/vscode" "/tmp/interlock-sidebar/shop"
 ```
 
-Run the `code` line. Click the Interlock icon, two rings, in the activity bar. **Conflicts** says _Checking branches…_ for a moment, then _No conflicts — 3 branches watched_, and the status bar says _Interlock: no conflicts_.
+Run the `code` line. The profile is new, so VS Code asks whether you trust the folder's authors: choose **Yes, I trust the authors**, since the sidebar stays off in an untrusted window. Click the Interlock icon, two rings, in the activity bar. **Conflicts** says _Checking branches…_ for a moment, then _No conflicts — 3 branches watched_, and the status bar says _Interlock: no conflicts_.
 
 ## Part 1 — Both edit the same line
 

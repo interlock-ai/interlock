@@ -16,7 +16,7 @@ interlock daemon start
 code --extensionDevelopmentPath="$PWD/packages/vscode" /path/to/your/repo
 ```
 
-`code` opens a window with the sidebar loaded, on your repository. Opening `packages/vscode` in VS Code and pressing F5 (**Run Interlock sidebar**) does the same in a new window, where you open the repository yourself. A folder that is any worktree of the repository works.
+`code` opens a window with the sidebar loaded, on your repository. The sidebar runs only once the folder is trusted, since it can start the daemon. Opening `packages/vscode` in VS Code and pressing F5 (**Run Interlock sidebar**) does the same in a new window, where you open the repository yourself. A folder that is any worktree of the repository works.
 
 The sidebar can also start and stop the daemon and watch the open folder itself, from the buttons in its title bar and the text it shows when there is nothing to list. Those run the `interlock` command on `interlock.nodePath`.
 

@@ -1,7 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import type { FSWatcher } from 'node:fs';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDaemon } from '@interlock/daemon';
@@ -9,6 +17,7 @@ import type { Daemon } from '@interlock/daemon';
 import { configPath, createLogger, loadConfig, resolveConfig } from '@interlock/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runInit } from '../src/commands/init.js';
+import { safeText } from '../src/render.js';
 
 /**
  * `interlock init` against a real repository and data dir: what it writes,
@@ -120,6 +129,23 @@ describe('interlock init', () => {
     );
   });
 
+  it('prints a data dir a terminal must not see raw so the shell still reads the same path', async () => {
+    for (const name of ['tab\there', 'new\nline', 'bidi\u202Emark', "quote'\\back"]) {
+      const elsewhere = join(base, name);
+
+      expect(await init('--data-dir', elsewhere)).toBe(0);
+
+      expect(
+        stdout()
+          .split('\n')
+          .every((line) => safeText(line) === line),
+      ).toBe(true);
+      const quoted = /INTERLOCK_DATA_DIR=(\$?'.*') interlock daemon start/u.exec(stdout())![1]!;
+      const read = execFileSync('bash', ['-c', `printf %s ${quoted}`], { encoding: 'utf8' });
+      expect(read).toBe(elsewhere);
+    }
+  });
+
   it('reads INTERLOCK_DATA_DIR only when nothing overrides it', async () => {
     const bad = { INTERLOCK_DATA_DIR: 'relative' };
 
@@ -198,6 +224,17 @@ describe('interlock init', () => {
     expect(await init()).toBe(64);
 
     expect(stderr()).not.toContain('\u001b');
+  });
+
+  it('fails with 70, not 64, when a valid config cannot be written now', async () => {
+    mkdirSync(dataDir);
+    chmodSync(dataDir, 0o500);
+    try {
+      expect(await init()).toBe(70);
+    } finally {
+      chmodSync(dataDir, 0o700);
+    }
+    expect(stderr()).toContain('CONFIG_WRITE_FAILED');
   });
 
   it('refuses a data dir that is a file, whose config cannot be read, with 64', async () => {

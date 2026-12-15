@@ -30,7 +30,8 @@ const USAGE = [
   '  -h, --help          Show this message',
   '',
   'Exit codes: 0 watched, 64 bad arguments, a path in no repository or a config',
-  'file the daemon would refuse, 70 failed.',
+  'file the daemon would refuse, 70 failed, including a config file that could',
+  'not be written now.',
 ].join('\n');
 
 interface Options {
@@ -90,13 +91,37 @@ function parseArgs(args: readonly string[], io: InitIo): Options {
 
 /**
  * A command to print for the user to run next. The daemon finds its data dir
- * only in the environment, so one chosen by `--data-dir` is carried there,
- * quoted for a POSIX shell.
+ * only in the environment, so one chosen by `--data-dir` is carried there.
  */
 function nextCommand(command: string, options: Options): string {
   if (!options.dataDirGiven) return `\`${command}\``;
-  const quoted = `'${options.dataDir.replaceAll("'", "'\\''")}'`;
-  return `\`INTERLOCK_DATA_DIR=${quoted} ${command}\``;
+  return `\`INTERLOCK_DATA_DIR=${shellQuoted(options.dataDir)} ${command}\``;
+}
+
+/**
+ * A path quoted for a POSIX shell, and safe to print as it is.
+ *
+ * Single quotes keep everything literal, which is what most paths need. A path
+ * holding a character the terminal must not see raw — a control, a bidi mark —
+ * cannot be printed inside them, since the escape that makes it safe would be
+ * taken literally; it is written as `$'…'` instead, where the shell turns the
+ * escape back into the character, so the command still names the same path.
+ */
+function shellQuoted(path: string): string {
+  if (safeText(path) === path) return `'${path.replaceAll("'", "'\\''")}'`;
+  let out = '';
+  for (const character of path) {
+    if (character === '\\' || character === "'") out += `\\${character}`;
+    else if (safeText(character) === character) out += character;
+    // Byte by byte, as the file system names it: a `\u` escape is decoded
+    // through the shell's locale, which need not be UTF-8.
+    else {
+      for (const byte of Buffer.from(character, 'utf8')) {
+        out += `\\x${byte.toString(16).padStart(2, '0')}`;
+      }
+    }
+  }
+  return `$'${out}'`;
 }
 
 /**

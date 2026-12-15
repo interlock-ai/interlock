@@ -212,7 +212,7 @@ describe('watching a repository', () => {
 
     const error = await rejection(watchRepository(dataDir, root, logger));
 
-    expect(error.code).toBe('CONFIG_INVALID');
+    expect(error.code).toBe('CONFIG_WRITE_FAILED');
     expect(error.message).toBe('The config file could not be written');
     chmodSync(dataDir, 0o700);
     expect(readdirSync(dataDir)).toEqual([]);

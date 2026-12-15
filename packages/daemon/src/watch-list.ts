@@ -65,7 +65,8 @@ const SQLITE_BUSY = 5;
  *
  * @throws InterlockError `REPO_NOT_FOUND`, `REPO_NOT_GIT` or `REPO_BARE` for a
  *         path that is no working tree; `CONFIG_INVALID` for a config file the
- *         daemon would refuse, or a data dir inside the repository.
+ *         daemon would refuse, or a data dir inside a watched repository;
+ *         `CONFIG_WRITE_FAILED` when the file could not be written now.
  */
 export async function watchRepository(
   dataDir: string,
@@ -139,11 +140,15 @@ function withConfigLock<T>(dataDir: string, body: () => T): T {
     db.exec('BEGIN EXCLUSIVE');
   } catch (error) {
     if ((error as { errcode?: number }).errcode === SQLITE_BUSY) {
-      throw new InterlockError('CONFIG_INVALID', 'The config file is being changed elsewhere', {
-        cause: error,
-        details: { dataDir },
-        remedy: 'Wait for the other `interlock init` to finish, then run this one again.',
-      });
+      throw new InterlockError(
+        'CONFIG_WRITE_FAILED',
+        'The config file is being changed elsewhere',
+        {
+          cause: error,
+          details: { dataDir },
+          remedy: 'Wait for the other `interlock init` to finish, then run this one again.',
+        },
+      );
     }
     throw unwritable(dataDir, configPath(dataDir), error);
   }
@@ -155,7 +160,7 @@ function withConfigLock<T>(dataDir: string, body: () => T): T {
 }
 
 function unwritable(dataDir: string, file: string, cause: unknown): InterlockError {
-  return new InterlockError('CONFIG_INVALID', 'The config file could not be written', {
+  return new InterlockError('CONFIG_WRITE_FAILED', 'The config file could not be written', {
     cause,
     details: { path: file },
     remedy: `Check that ${dataDir} is a directory this user can write.`,

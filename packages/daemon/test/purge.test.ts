@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   createGitRunner,
   createWorktreePool,
@@ -26,6 +26,7 @@ import { createDaemon } from '../src/daemon.js';
 import type { Daemon } from '../src/daemon.js';
 import { DATA_DIR_LOCK_FILENAME, holdDataDir } from '../src/data-dir.js';
 import { inspectPurge, purgeDataDir, unlessGone } from '../src/purge.js';
+import { watchRepository } from '../src/watch-list.js';
 import type { PurgeOptions } from '../src/purge.js';
 import { rejection } from './support/rejection.js';
 
@@ -356,10 +357,27 @@ describe('purge', () => {
       expect(readFileSync(join(dataDir, 'notes.txt'), 'utf8')).toBe('mine\n');
     });
 
+    it('what interlock init leaves: the config file and its lock', async () => {
+      plant(dataDir);
+      const repo = join(dirname(dataDir), 'watched');
+      execFileSync('git', ['init', '-q', '-b', 'main', repo], { stdio: 'pipe' });
+      const outcome = await watchRepository(
+        dataDir,
+        repo,
+        createLogger('test', { level: 'error' }),
+      );
+      expect(outcome.added).toBe(true);
+      expect(existsSync(join(dataDir, 'config.lock'))).toBe(true);
+
+      await purgeDataDir(dataDir, options());
+      expect(existsSync(dataDir)).toBe(false);
+    });
+
     it('the staging files a crash leaves', async () => {
       plant(dataDir);
       writeFileSync(join(dataDir, 'daemon.json.123.tmp'), '{}');
       writeFileSync(join(dataDir, 'token.0a1b2c.tmp'), 'x');
+      writeFileSync(join(dataDir, 'config.json.3d4e5f.tmp'), '{}');
       writeFileSync(join(dataDir, 'daemon.log.1'), '');
       await purgeDataDir(dataDir, options());
       expect(existsSync(dataDir)).toBe(false);

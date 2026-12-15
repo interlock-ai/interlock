@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type * as VSCode from 'vscode';
@@ -195,7 +195,11 @@ describe('the sidebar, against a real daemon', () => {
 
     expect(ran).toEqual([['daemon', 'start']]);
     expect(fake.contexts.get('interlock.state')).toBe('watching');
-    expect(await screen('interlock.conflicts')).toEqual(['No conflicts — 3 branches watched']);
+    // A daemon just started is still checking its branches; clean only after.
+    await until(
+      async () => (await screen('interlock.conflicts'))[0] === 'No conflicts — 3 branches watched',
+      'the first check to finish',
+    );
     expect(fake.status).toMatchObject({ text: '$(pass-filled) Interlock: no conflicts' });
     expect((await screen('interlock.activity'))[0]).toMatch(
       new RegExp(`^Watching ${root} — \\d\\d:\\d\\d:\\d\\d$`, 'u'),
@@ -211,7 +215,10 @@ describe('the sidebar, against a real daemon', () => {
       const aliceConfig = join(worktree('alice'), 'src/config.ts');
       const editor = fake.editor(aliceConfig);
       fake.editors = [editor];
-      expect(fake.status.text).toBe('$(pass-filled) Interlock: no conflicts');
+      await until(
+        () => fake.status.text === '$(pass-filled) Interlock: no conflicts',
+        'the first check to finish',
+      );
 
       write(worktree('alice'), {
         'src/config.ts': PROJECT['src/config.ts']!.replace('= 3', '= 4'),
@@ -235,7 +242,9 @@ describe('the sidebar, against a real daemon', () => {
       expect(children).toContain('alice: src/config.ts — line 1 · export const retries = 4;');
       expect(children).toContain('bob: src/config.ts — line 1 · export const retries = 5;');
       const alice = finding!.children.find((child) => child.label === 'alice: src/config.ts')!;
-      expect(alice.command?.arguments).toEqual([{ path: aliceConfig, line: 1 } satisfies Location]);
+      expect(alice.command?.arguments).toEqual([
+        { path: aliceConfig, line: 1, root: worktree('alice') } satisfies Location,
+      ]);
 
       expect(fake.status).toMatchObject({
         text: '$(error) Interlock: 1 conflict',
@@ -260,6 +269,16 @@ describe('the sidebar, against a real daemon', () => {
 
       await fake.run('interlock.open', alice.command!.arguments![0]);
       expect(fake.opened).toEqual([{ path: aliceConfig, line: 1 }]);
+
+      // A restart is not news: the conflict it finds again is not announced twice.
+      expect(await fake.run('interlock.stop')).toBe(true);
+      expect(fake.status.text).toBe('$(circle-slash) Interlock: off');
+      expect(await fake.run('interlock.start')).toBe(true);
+      await until(
+        async () => (await conflicts())[0]?.contextValue === 'finding',
+        'the conflict after a restart',
+      );
+      expect(fake.warnings).toHaveLength(1);
 
       // Bob backs out: the conflict goes, and the sidebar says so.
       git(worktree('bob'), 'checkout', '--', 'src/config.ts');
@@ -394,6 +413,21 @@ describe('the sidebar, against a real daemon', () => {
     expect(ran).toEqual([['daemon', 'stop']]);
     expect(fake.status.text).toBe('$(circle-slash) Interlock: off');
     expect((await screen('interlock.activity'))[0]).toMatch(/^Interlock stopped — /u);
+  });
+
+  it('opens nothing a link in a worktree points outside it', async () => {
+    await openSidebar();
+    const outside = join(base, 'outside.txt');
+    writeFileSync(outside, 'not the branch’s\n');
+    const link = join(worktree('alice'), 'link.ts');
+    symlinkSync(outside, link);
+
+    await fake.run('interlock.open', { path: link, line: 1, root: worktree('alice') });
+
+    expect(fake.opened).toEqual([]);
+    expect(fake.errors).toEqual([
+      'Interlock: that file leads outside the branch’s worktree, so it was not opened.',
+    ]);
   });
 
   it('asks for a folder when none is open', async () => {

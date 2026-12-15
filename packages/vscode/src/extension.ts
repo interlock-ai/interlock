@@ -4,7 +4,7 @@ import { DEFAULT_DATA_DIR } from '@interlock/shared';
 import type { DaemonClient } from '@interlock/cli/client';
 import { createCli } from './cli.js';
 import type { RunCli } from './cli.js';
-import { readSnapshot } from './snapshot.js';
+import { readSnapshot, within } from './snapshot.js';
 import type { Snapshot } from './snapshot.js';
 import { oneLine } from './text.js';
 import {
@@ -100,6 +100,12 @@ export async function activate(
   let latest: Snapshot | null = null;
   let marks = new Map<string, LineMark[]>();
   let feed: Activity[] = [];
+  /**
+   * Every Finding seen while watching, kept through a stop or an error: a
+   * daemon coming back is not news, only a conflict that was not there before.
+   * Null until the first answer, whose conflicts are on screen rather than new.
+   */
+  let seen: Set<string> | null = null;
 
   const render = (snapshot: Snapshot): void => {
     const previous = latest;
@@ -134,11 +140,12 @@ export async function activate(
     marks = lineMarks(snapshot);
     decorate(api.window.visibleTextEditors);
 
-    // Only conflicts found while the sidebar was already watching: the ones
-    // there at the first poll are on screen, not news.
-    if (previous !== null && settings().notifications && snapshot.state === 'watching') {
+    if (snapshot.state === 'watching') {
+      const known = seen;
+      seen = new Set([...(known ?? []), ...snapshot.findings.map((f) => f.id)]);
       for (const entry of happened) {
-        if (entry.found === undefined) continue;
+        if (known === null || !settings().notifications) break;
+        if (entry.found === undefined || known.has(entry.found.id)) continue;
         void api.window
           .showWarningMessage(noticeOf(entry.found, snapshot), 'Show')
           .then((choice) => {
@@ -163,39 +170,58 @@ export async function activate(
     }
   };
 
-  // One poll at a time: a daemon slow to answer is not asked again until it has.
+  // One poll at a time: a daemon slow to answer is not asked again until it
+  // has. A command that changed something asks for `fresh`, which a poll
+  // already in flight cannot give: it read before the change.
   let timer: NodeJS.Timeout | undefined;
   let polling: Promise<void> | null = null;
+  let again = false;
   let stopped = false;
-  const poll = (): Promise<void> => {
-    polling ??= (async () => {
+  const poll = (fresh = false): Promise<void> => {
+    if (stopped) return Promise.resolve();
+    if (polling !== null) {
+      again ||= fresh;
+      return polling;
+    }
+    polling = (async () => {
       clearTimeout(timer);
-      const folders = (api.workspace.workspaceFolders ?? []).map((f) => canonical(f.uri.fsPath));
-      const dataDir = settings().dataDir;
-      render(await readSnapshot(() => connect(dataDir), folders));
+      do {
+        again = false;
+        const folders = (api.workspace.workspaceFolders ?? []).map((f) => canonical(f.uri.fsPath));
+        const dataDir = settings().dataDir;
+        const snapshot = await readSnapshot(() => connect(dataDir), folders);
+        // Disposed while the daemon answered: nothing is left to draw on.
+        if (stopped) return;
+        render(snapshot);
+      } while (again);
     })().finally(() => {
       polling = null;
       if (!stopped) timer = setTimeout(() => void poll(), settings().refreshMs);
     });
     return polling;
   };
+  const refresh = (): Promise<void> => poll(true);
 
   /** Run the CLI, say how it went, and look again at once. */
   const run = async (title: string, ...steps: (readonly string[])[]): Promise<boolean> => {
     return api.window.withProgress(
       { location: api.ProgressLocation.Notification, title },
       async () => {
+        // One program and data dir for every step, even if a setting changes
+        // between them: a watch list written to one and a daemon restarted on
+        // another would report success and watch nothing.
+        const runner = cli();
         for (const args of steps) {
-          const result = await cli()(args);
+          const result = await runner(args);
           if (result.code !== 0) {
             void api.window.showErrorMessage(
               `Interlock: ${oneLine(result.stderr || result.stdout, 400)}`,
             );
-            await poll();
+            await refresh();
             return false;
           }
         }
-        await poll();
+        await refresh();
         return true;
       },
     );
@@ -211,11 +237,11 @@ export async function activate(
         `Interlock: ${oneLine(error instanceof Error ? error.message : String(error), 400)}`,
       );
     }
-    await poll();
+    await refresh();
   };
 
   disposables.push(
-    api.commands.registerCommand('interlock.refresh', () => poll()),
+    api.commands.registerCommand('interlock.refresh', () => refresh()),
     api.commands.registerCommand('interlock.start', () =>
       run('Starting Interlock…', ['daemon', 'start']),
     ),
@@ -228,16 +254,26 @@ export async function activate(
         void api.window.showInformationMessage('Interlock: open a folder first.');
         return false;
       }
-      // The daemon reads its watch list at start, so a running one restarts.
-      const restart = latest !== null && latest.state !== 'stopped';
+      // The daemon reads its watch list at start, so it is always restarted:
+      // the last poll cannot say whether one was started since, and a stop
+      // with no daemon running succeeds.
       return run(
         'Watching this folder…',
         ['init', folder.uri.fsPath],
-        ...(restart ? [['daemon', 'stop']] : []),
+        ['daemon', 'stop'],
         ['daemon', 'start'],
       );
     }),
     api.commands.registerCommand('interlock.open', async (at: Location) => {
+      // The path was checked against the worktree by name; a link inside it
+      // can still point anywhere, so the check is made again on disk.
+      const file = canonical(at.path);
+      if (!within(file, canonical(at.root))) {
+        void api.window.showErrorMessage(
+          'Interlock: that file leads outside the branch’s worktree, so it was not opened.',
+        );
+        return;
+      }
       const line = new api.Position(at.line - 1, 0);
       await api.window.showTextDocument(api.Uri.file(at.path), {
         selection: new api.Range(line, line),
@@ -247,9 +283,9 @@ export async function activate(
     api.commands.registerCommand('interlock.dismissWrong', (node?: Node) => dismiss(node, 'wrong')),
     api.commands.registerCommand('interlock.dismissKnown', (node?: Node) => dismiss(node, 'known')),
     api.window.onDidChangeVisibleTextEditors((editors) => decorate(editors)),
-    api.workspace.onDidChangeWorkspaceFolders(() => void poll()),
+    api.workspace.onDidChangeWorkspaceFolders(() => void refresh()),
     api.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration('interlock')) void poll();
+      if (event.affectsConfiguration('interlock')) void refresh();
     }),
   );
 

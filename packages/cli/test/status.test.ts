@@ -563,6 +563,7 @@ describe('interlock status', () => {
 
       it('says which could not be checked and why, as neither clean nor a conflict', async () => {
         const failing = {
+          checking: false,
           failing: {
             pairs: 2,
             failures: 3,
@@ -575,7 +576,10 @@ describe('interlock status', () => {
         };
         await serve({
           ...base,
-          '/api/repos/one/analysis': { status: 200, body: { analysis: { failing: null } } },
+          '/api/repos/one/analysis': {
+            status: 200,
+            body: { analysis: { checking: false, failing: null } },
+          },
           '/api/repos/two/analysis': { status: 200, body: { analysis: failing } },
         });
 
@@ -591,7 +595,7 @@ describe('interlock status', () => {
         expect(await status('--data-dir', dataDir, '--json')).toBe(0);
         const parsed = JSON.parse(stdout()) as { repos: { analysis: unknown }[] };
         expect(parsed.repos.map((repo) => repo.analysis)).toStrictEqual([
-          { failing: null },
+          { checking: false, failing: null },
           failing,
         ]);
       });
@@ -626,8 +630,14 @@ describe('interlock status', () => {
         };
         await serve({
           ...base,
-          '/api/repos/one/analysis': { status: 200, body: { analysis: { failing } } },
-          '/api/repos/two/analysis': { status: 200, body: { analysis: { failing: null } } },
+          '/api/repos/one/analysis': {
+            status: 200,
+            body: { analysis: { checking: false, failing } },
+          },
+          '/api/repos/two/analysis': {
+            status: 200,
+            body: { analysis: { checking: false, failing: null } },
+          },
         });
 
         expect(await status('--data-dir', dataDir)).toBe(0);

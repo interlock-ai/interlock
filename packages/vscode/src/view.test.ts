@@ -114,7 +114,7 @@ const watching = (overrides: Partial<Watching> = {}): Watching => ({
   branches: [branch(A, 'alice'), branch(B, 'bob')],
   sessions: [],
   findings: [],
-  analysis: { failing: null },
+  analysis: { checking: false, failing: null },
   takenAt: TAKEN,
   ...overrides,
 });
@@ -155,10 +155,21 @@ describe('the Conflicts view', () => {
     ]);
   });
 
+  it('says it is checking, not clean, while anything is left to judge', () => {
+    expect(conflictNodes(watching({ analysis: { checking: true, failing: null } }))).toEqual([
+      expect.objectContaining({
+        label: 'Checking branches…',
+        description: '2 branches watched',
+        icon: { id: 'sync~spin', color: 'charts.blue' },
+      }),
+    ]);
+  });
+
   it('shows a pair that could not be checked, never as clean silence', () => {
-    const [node] = conflictNodes(
+    const nodes = conflictNodes(
       watching({
         analysis: {
+          checking: false,
           failing: {
             pairs: 1,
             failures: 3,
@@ -170,6 +181,9 @@ describe('the Conflicts view', () => {
         },
       }),
     );
+    // The warning alone: beside it, "no conflicts" would be a guess.
+    expect(nodes).toHaveLength(1);
+    const [node] = nodes;
     expect(node).toMatchObject({
       label: 'Could not check 1 pair of branches',
       description: 'Docker is not running',
@@ -216,7 +230,11 @@ describe('the Conflicts view', () => {
       contextValue: 'finding',
       expanded: true,
     });
-    expect(node!.children![1]!.open).toEqual({ path: '/w/alice/src/config.ts', line: 1 });
+    expect(node!.children![1]!.open).toEqual({
+      path: '/w/alice/src/config.ts',
+      line: 1,
+      root: '/w/alice',
+    });
     expect(node!.children![1]!.tooltip).toEqual({
       text: 'What alice has at src/config.ts, line 1.',
       code: 'retries = 4;',
@@ -360,14 +378,28 @@ describe('where a span opens', () => {
     expect(locate(branch(A, 'alice'), 'src/a.ts', 3)).toEqual({
       path: '/w/alice/src/a.ts',
       line: 3,
+      root: '/w/alice',
     });
-    expect(locate(branch(A, 'alice'), 'a.ts', 0)).toEqual({ path: '/w/alice/a.ts', line: 1 });
+    expect(locate(branch(A, 'alice'), 'a.ts', 0)).toEqual({
+      path: '/w/alice/a.ts',
+      line: 1,
+      root: '/w/alice',
+    });
+  });
+
+  it('is a file whose name only starts with two dots', () => {
+    expect(locate(branch(A, 'alice'), '..config.ts', 1)).toEqual({
+      path: '/w/alice/..config.ts',
+      line: 1,
+      root: '/w/alice',
+    });
   });
 
   it('is nowhere for a path that would leave the worktree, or a branch checked out nowhere', () => {
     expect(locate(branch(A, 'alice'), '../bob/a.ts', 1)).toBeNull();
     expect(locate(branch(A, 'alice'), '/etc/passwd', 1)).toBeNull();
     expect(locate(branch(A, 'alice'), '.', 1)).toBeNull();
+    expect(locate(branch(A, 'alice'), '..', 1)).toBeNull();
     expect(locate(branch(A, 'alice', { worktreePath: null }), 'a.ts', 1)).toBeNull();
   });
 });
@@ -421,7 +453,11 @@ describe('the Branches view', () => {
     ]);
     expect(nodes[0]!.expanded).toBe(true);
     expect(nodes[1]!.expanded).toBe(false);
-    expect(nodes[0]!.children![0]!.open).toEqual({ path: '/w/alice/new.ts', line: 1 });
+    expect(nodes[0]!.children![0]!.open).toEqual({
+      path: '/w/alice/new.ts',
+      line: 1,
+      root: '/w/alice',
+    });
     expect(nodes[3]!.tooltip!.text).toContain('Not checked out in any worktree.');
     expect(nodes[1]!.tooltip!.text).toContain('Checked out at /w/bob.');
   });
@@ -468,6 +504,29 @@ describe('the status bar', () => {
     expect(statusOf(watching({ findings: [finding({ status: 'stale' })] })).text).toBe(
       '$(sync~spin) Interlock: re-checking',
     );
+    expect(statusOf(watching({ analysis: { checking: true, failing: null } })).text).toBe(
+      '$(sync~spin) Interlock: checking…',
+    );
+    expect(
+      statusOf(
+        watching({
+          analysis: {
+            checking: false,
+            failing: {
+              pairs: 1,
+              failures: 1,
+              since: AT,
+              retryAt: AT,
+              component: 'typecheck',
+              reason: 'down',
+            },
+          },
+        }),
+      ),
+    ).toMatchObject({
+      text: '$(warning) Interlock: could not check',
+      background: 'statusBarItem.warningBackground',
+    });
     expect(statusOf(watching())).toMatchObject({
       text: '$(pass-filled) Interlock: no conflicts',
       tooltip: 'No conflicts between the 2 branches Interlock is watching.',
@@ -593,6 +652,15 @@ describe('the Activity view', () => {
       'erin edited 1.ts, 2.ts, 3.ts …',
       'Branch carol is gone',
     ]);
+  });
+
+  it('says a worktree cannot be read rather than that it went clean', () => {
+    const readable = watching({
+      branches: [branch(B, 'bob', { dirty: dirty({ unstaged: ['b.ts'] }) })],
+    });
+    const unreadable = later(watching({ branches: [branch(B, 'bob', { dirty: null })] }));
+    expect(said(readable, unreadable)).toEqual(['bob: worktree cannot be read']);
+    expect(said(unreadable, later(readable))).toEqual(['bob edited b.ts']);
   });
 
   it('says when a conflict is found, goes stale, still stands, and goes', () => {

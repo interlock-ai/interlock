@@ -33,8 +33,9 @@ export interface Watching {
  * Ask the daemon about the repository the open folders belong to.
  *
  * A folder belongs to a repository when it is the repository's root, any of
- * its worktrees, or a directory inside one of them; the first match wins, as
- * an editor with folders from two repositories shows the first.
+ * its worktrees, or a directory inside one of them. Folders are tried in the
+ * editor's order, so an editor with folders from two repositories shows the
+ * one its first folder is in.
  *
  * @param folders The editor's folders, resolved through symlinks: the daemon's
  *        paths are git's, which are.
@@ -47,11 +48,19 @@ export async function readSnapshot(
   try {
     const client = await connect();
     if (folders.length === 0) return { state: 'noFolder', takenAt: now() };
-    const repos = await client.repos();
-    for (const repo of repos) {
-      const branches = await client.branches(repo.id);
-      const roots = [repo.rootPath, ...branches.flatMap((b) => b.worktreePath ?? [])];
-      if (!folders.some((folder) => roots.some((root) => within(folder, root)))) continue;
+    const repos = await Promise.all(
+      (await client.repos()).map(async (repo) => {
+        const branches = await client.branches(repo.id);
+        const roots = [repo.rootPath, ...branches.flatMap((b) => b.worktreePath ?? [])];
+        return { repo, branches, roots };
+      }),
+    );
+    // The editor's first folder decides, not the daemon's order: Watch This
+    // Folder acts on that folder, and the sidebar must show the same one.
+    for (const folder of folders) {
+      const match = repos.find(({ roots }) => roots.some((root) => within(folder, root)));
+      if (match === undefined) continue;
+      const { repo, branches } = match;
       const [sessions, findings, analysis] = await Promise.all([
         client.sessions(repo.id),
         client.findings(repo.id),

@@ -681,6 +681,29 @@ describe('scheduler', () => {
       expect(published('infra.failure')[0]!.causedBy).toBe(first!.id);
     });
 
+    it('says a repository is being checked from the first event until its last pair is judged', async () => {
+      make();
+      const [x, y] = [branch(), branch()];
+      plans.set(x, { candidates: [candidate(x, y, 'file')], declined: 0 });
+      const checking = (): boolean => scheduler.analysis(repoId).checking;
+      expect(checking()).toBe(false);
+
+      await changed(x);
+      // Settling: nothing is judged yet, so nothing may read as clean.
+      expect(checking()).toBe(true);
+
+      clock.advance(2_000);
+      await settle();
+      expect(held).toHaveLength(1);
+      expect(checking()).toBe(true);
+      expect(scheduler.analysis(ulid<RepoId>()).checking).toBe(false);
+
+      const [run] = held;
+      run!.resolve(analysed(run!.request));
+      await settle();
+      expect(checking()).toBe(false);
+    });
+
     it('says which pairs could not be judged and why, until a retry judges them', async () => {
       make();
       const [x, y, z] = [branch(), branch(), branch()];
@@ -691,7 +714,7 @@ describe('scheduler', () => {
         component: 'analyzer:typecheck',
         message: `SANDBOX_UNAVAILABLE: pull refused for ${token}`,
       });
-      expect(scheduler.analysis(repoId)).toEqual({ failing: null });
+      expect(scheduler.analysis(repoId)).toEqual({ checking: false, failing: null });
 
       await changed(x);
       clock.advance(2_000);
@@ -705,10 +728,12 @@ describe('scheduler', () => {
         retryAt: new Date(clock.now() + 5_000).toISOString(),
         component: 'analyzer:typecheck',
       });
+      // Waiting out a failure is not checking: nothing will happen until the retry.
+      expect(scheduler.analysis(repoId).checking).toBe(false);
       // Printed by `interlock status`, so a credential in it never is.
       expect(failing!.reason).not.toContain(token);
       expect(failing!.reason).toContain('SANDBOX_UNAVAILABLE');
-      expect(scheduler.analysis(ulid<RepoId>())).toEqual({ failing: null });
+      expect(scheduler.analysis(ulid<RepoId>())).toEqual({ checking: false, failing: null });
 
       // The environment comes back; no branch moves. The retry judges the pairs.
       const before = scheduler.stats.analysed;
@@ -716,7 +741,7 @@ describe('scheduler', () => {
       clock.advance(5_000);
       await settle();
       expect(scheduler.stats.analysed).toBe(before + 2);
-      expect(scheduler.analysis(repoId)).toEqual({ failing: null });
+      expect(scheduler.analysis(repoId)).toEqual({ checking: false, failing: null });
     });
 
     it('caps the backoff', async () => {

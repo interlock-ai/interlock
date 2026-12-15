@@ -110,6 +110,8 @@ export interface CollectionFailure {
  * failing until a run fails again.
  */
 export interface AnalysisState {
+  /** Something in the repository is not judged yet, so no Findings is not yet "clean". */
+  readonly checking: boolean;
   readonly failing: AnalysisFailure | null;
 }
 
@@ -591,10 +593,13 @@ export function parseAnalysis(value: unknown, path: string): AnalysisState {
   };
 
   if (!isRecord(value)) throw invalid('analysis');
-  if (value.failing === null) return { failing: null };
+  if (typeof value.checking !== 'boolean') throw invalid('checking');
+  const checking = value.checking;
+  if (value.failing === null) return { checking, failing: null };
   if (!isRecord(value.failing)) throw invalid('failing');
   const fields = value.failing;
   return {
+    checking,
     failing: {
       pairs: atLeastOne(fields.pairs, 'failing.pairs'),
       failures: atLeastOne(fields.failures, 'failing.failures'),

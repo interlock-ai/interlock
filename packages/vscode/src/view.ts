@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { BranchRef, BranchRefId, Evidence, Finding } from '@interlock/shared';
 import type { Snapshot, Watching } from './snapshot.js';
 import {
@@ -24,6 +24,8 @@ import {
 export interface Location {
   readonly path: string;
   readonly line: number;
+  /** The worktree it is in, which the file must still be inside once links are followed. */
+  readonly root: string;
 }
 
 /** Hover text: plain words, then optionally a block of code. Never markup. */
@@ -57,6 +59,7 @@ export interface Node {
 const GREEN = 'charts.green';
 const YELLOW = 'charts.yellow';
 const RED = 'charts.red';
+const BLUE = 'charts.blue';
 const GREY = 'disabledForeground';
 
 /** At most this many spans per Finding: a conflict across a hundred regions is still one conflict. */
@@ -95,6 +98,22 @@ export function conflictNodes(snapshot: Snapshot): Node[] {
     });
   }
   if (snapshot.findings.length === 0) {
+    // Clean only once something was judged and nothing is left to judge: an
+    // empty list before then is "not looked yet", and beside a failure it is
+    // "could not look".
+    if (failing !== null) return nodes;
+    if (snapshot.analysis.checking) {
+      nodes.push({
+        id: 'checking',
+        label: 'Checking branches…',
+        description: `${plural(snapshot.branches.length, 'branch', 'branches')} watched`,
+        tooltip: {
+          text: 'A branch changed, or the daemon has just started: the pairs it affects are being merged and checked.',
+        },
+        icon: { id: 'sync~spin', color: BLUE },
+      });
+      return nodes;
+    }
     const count = snapshot.branches.length;
     nodes.push({
       id: 'clear',
@@ -251,8 +270,10 @@ export function locate(branch: BranchRef, path: string, line: number): Location 
   if (branch.worktreePath === null) return null;
   const full = resolve(branch.worktreePath, path);
   const inside = relative(branch.worktreePath, full);
-  if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) return null;
-  return { path: full, line: Math.max(1, line) };
+  // A parent segment, not a name: `..config.ts` is a file in the worktree.
+  const leaves = inside === '..' || inside.startsWith(`..${sep}`);
+  if (inside === '' || leaves || isAbsolute(inside)) return null;
+  return { path: full, line: Math.max(1, line), root: branch.worktreePath };
 }
 
 // --- Branches --------------------------------------------------------------------
@@ -396,6 +417,21 @@ export function statusOf(snapshot: Snapshot | null): Status {
           command: focus,
         };
       }
+      if (snapshot.analysis.failing !== null) {
+        return {
+          text: '$(warning) Interlock: could not check',
+          tooltip: `Some pairs of the ${branches} could not be checked, so they are not known to be clean. Click for why.`,
+          background: 'statusBarItem.warningBackground',
+          command: focus,
+        };
+      }
+      if (snapshot.analysis.checking) {
+        return {
+          text: '$(sync~spin) Interlock: checking…',
+          tooltip: `Merging and checking the ${branches} Interlock is watching.`,
+          command: focus,
+        };
+      }
       return {
         text: '$(pass-filled) Interlock: no conflicts',
         tooltip: `No conflicts between the ${branches} Interlock is watching.`,
@@ -509,14 +545,19 @@ export function activityBetween(previous: Snapshot | null, next: Snapshot): Acti
         id: 'git-commit',
       });
     } else if (old.dirty?.snapshotId !== branch.dirty?.snapshotId) {
-      const files =
-        branch.dirty === null
-          ? []
-          : [
-              ...branch.dirty.unstagedFiles,
-              ...branch.dirty.stagedFiles,
-              ...branch.dirty.untrackedFiles,
-            ];
+      // Unreadable is not clean: whatever was uncommitted may still be there.
+      if (branch.dirty === null) {
+        add(`${oneLine(branch.name, 60)}: worktree cannot be read`, {
+          id: 'question',
+          color: GREY,
+        });
+        continue;
+      }
+      const files = [
+        ...branch.dirty.unstagedFiles,
+        ...branch.dirty.stagedFiles,
+        ...branch.dirty.untrackedFiles,
+      ];
       const label =
         files.length === 0
           ? `${oneLine(branch.name, 60)} has no uncommitted changes now`

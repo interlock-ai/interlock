@@ -123,6 +123,10 @@ export interface Fake {
   readonly badge: () => { value: number; tooltip: string } | undefined;
   readonly contexts: Map<string, unknown>;
   readonly warnings: string[];
+  /** What the person picks on the next warning, as if they clicked it. */
+  choice: string | undefined;
+  /** Every command run other than `setContext`, in order. */
+  readonly executed: string[];
   readonly errors: string[];
   readonly opened: { path: string; line: number }[];
   readonly settings: Record<string, unknown>;
@@ -153,6 +157,8 @@ export function fakeVscode(): Fake {
     settings: {},
     contexts: new Map(),
     warnings: [],
+    choice: undefined,
+    executed: [],
     errors: [],
     opened: [],
     get status() {
@@ -246,7 +252,7 @@ export function fakeVscode(): Fake {
       onDidChangeVisibleTextEditors: visibleEditors.event,
       showWarningMessage: (message: string) => {
         fake.warnings.push(message);
-        return Promise.resolve(undefined);
+        return Promise.resolve(fake.choice);
       },
       showErrorMessage: (message: string) => {
         fake.errors.push(message);
@@ -280,6 +286,7 @@ export function fakeVscode(): Fake {
       },
       executeCommand: (id: string, ...args: unknown[]) => {
         if (id === 'setContext') fake.contexts.set(args[0] as string, args[1]);
+        else fake.executed.push(id);
         return Promise.resolve(commands.get(id)?.(...args));
       },
     },

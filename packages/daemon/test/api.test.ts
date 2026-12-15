@@ -182,7 +182,7 @@ describe('localhost API', () => {
     dismiss = (id, request) => real.dismiss(id, request);
     const registry = createShadowRegistry({ runner: createGitRunner(), dataDir });
     collections = (repoId) => registry.state(repoId);
-    analysis = () => ({ failing: null });
+    analysis = () => ({ checking: false, failing: null });
     checks = {
       run: (repoId, request, signal) => {
         asked.push({ repoId, request, signal });
@@ -672,12 +672,13 @@ describe('localhost API', () => {
         const repoId = await seed('/tmp/example');
         const response = await call(`/api/repos/${repoId}/analysis`, { token: bound.token });
         expect(response.status).toBe(200);
-        expect(response.body).toStrictEqual({ analysis: { failing: null } });
+        expect(response.body).toStrictEqual({ analysis: { checking: false, failing: null } });
       });
 
       it('serves what the scheduler holds for the repository in the path', async () => {
         const repoId = await seed('/tmp/example');
         const state: AnalysisState = {
+          checking: true,
           failing: {
             pairs: 2,
             failures: 3,

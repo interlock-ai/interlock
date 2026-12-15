@@ -4,7 +4,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLogger, resolveConfig, tokenPath } from '@interlock/shared';
-import type { EventRecord, Finding, LogRecord, SpanEvidence } from '@interlock/shared';
+import type { EventRecord, Finding, LogRecord, Repo, SpanEvidence } from '@interlock/shared';
 import { afterEach, beforeEach, describe, expect, it, onTestFailed } from 'vitest';
 import { createDaemon } from '../src/daemon.js';
 import type { Daemon } from '../src/daemon.js';
@@ -60,6 +60,33 @@ describe('two live sessions editing the same function', () => {
       );
       outgoing.on('error', reject);
       outgoing.end(payload);
+    });
+
+  /** What a client of the API sees, as the sidebar and the CLI ask for it. */
+  const get = <T>(path: string): Promise<T> =>
+    new Promise((resolve, reject) => {
+      const outgoing = request(
+        {
+          host: '127.0.0.1',
+          port: daemon.runtime!.port,
+          path,
+          headers: {
+            authorization: `Bearer ${readFileSync(tokenPath(dataDir), 'utf8').trim()}`,
+          },
+        },
+        (response) => {
+          let text = '';
+          response.setEncoding('utf8');
+          response.on('data', (chunk: string) => {
+            text += chunk;
+          });
+          response.on('end', () => {
+            resolve(JSON.parse(text) as T);
+          });
+        },
+      );
+      outgoing.on('error', reject);
+      outgoing.end();
     });
 
   /** A second connection: the daemon holds its own, and the log is append-only. */
@@ -180,6 +207,11 @@ describe('two live sessions editing the same function', () => {
       ['total.ts', 2],
       ['total.ts', 2],
     ]);
+
+    // Found unasked, and listed for whoever reads the API: nothing ran a check.
+    const { repos } = await get<{ repos: Repo[] }>('/api/repos');
+    const { findings } = await get<{ findings: Finding[] }>(`/api/repos/${repos[0]!.id}/findings`);
+    expect(findings.map((each) => each.id)).toEqual([payload.findingId]);
 
     // From the Finding back to what the watcher saw: every step names its cause.
     const log = await events();

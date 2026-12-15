@@ -47,6 +47,14 @@ export interface DaemonClient {
    * that says why it ran out.
    */
   check(repoId: Repo['id'], request: CheckRequest): Promise<CheckReport>;
+  /**
+   * A repository's live Findings: open ones, most severe first, then ones
+   * whose branches moved since they were last verified. Dismissed and
+   * resolved ones are not among them.
+   */
+  findings(repoId: Repo['id']): Promise<Finding[]>;
+  /** One Finding by id, with its full evidence, whatever its status. */
+  finding(findingId: string): Promise<Finding>;
   /** Dismiss one open Finding, answered with it as dismissed. */
   dismiss(findingId: string, request: DismissRequest): Promise<Finding>;
   /** How often Findings were dismissed as wrong, over each window the daemon reports. */
@@ -304,6 +312,14 @@ export async function connectDaemon(dataDir: string): Promise<DaemonClient> {
             }),
         })
       ).check;
+    },
+    async findings(repoId: Repo['id']): Promise<Finding[]> {
+      const encoded = encodeURIComponent(repoId);
+      return (await request<{ findings: Finding[] }>(`/api/repos/${encoded}/findings`)).findings;
+    },
+    async finding(findingId: string): Promise<Finding> {
+      const encoded = encodeURIComponent(findingId);
+      return (await request<{ finding: Finding }>(`/api/findings/${encoded}`)).finding;
     },
     async dismiss(findingId: string, body: DismissRequest): Promise<Finding> {
       const encoded = encodeURIComponent(findingId);

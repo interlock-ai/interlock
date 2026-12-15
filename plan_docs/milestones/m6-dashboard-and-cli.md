@@ -15,7 +15,7 @@ a second of a Finding.
       **What:** the tasks below are one line each. Rewrite them to the depth of `m1-watcher-and-git-core.md` — per-task edge cases, failure modes, the tests each needs, and the constraints it can breach by accident.
       **Done when:** every task below carries a `Done when` naming an observable check, and nothing in it contradicts what earlier milestones learned.
 
-- [ ] **Open Findings over the API**
+- [x] **Open Findings over the API**
       **Files:** `packages/daemon/src/api/`, `packages/cli/src/client/`, `packages/daemon/test/api.test.ts`
       **What:** `GET /api/repos/:id/findings` answers the repository's live Findings — open ones first, in `rankFindings` order, then stale ones — and `GET /api/findings/:id` answers one with its full evidence. The CLI's `DaemonClient` gains `findings` and `finding`. Moved ahead of M5 and the rest of M6 on purpose: the editor sidebar reads it, and M5's `get_conflicts_for_my_branch` reads the same list, so building it first builds it once.
       **Done when:** a Finding the scheduler raised in the background is listed without anyone running `interlock check`; a dismissed or resolved one is not; an unknown repository is `REPO_NOT_FOUND` and an id that is no ULID is `API_REQUEST_INVALID`; both routes answer `GET` alone and sit behind the token like every other.

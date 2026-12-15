@@ -40,15 +40,21 @@ alias interlock="node $PWD/packages/cli/dist/main.js"
 Tell the daemon which repositories to watch, then run it in the background:
 
 ```bash
-mkdir -p -m 700 ~/.interlock
-echo '{ "repos": ["/path/to/your/repo"] }' > ~/.interlock/config.json
-
+interlock init /path/to/your/repo   # adds it to ~/.interlock/config.json
 interlock daemon start           # detached; logs to ~/.interlock/daemon.log
 interlock status                 # in-flight branches, dirty state, agent sessions
 interlock check feature-a feature-b   # merge a pair now and print what conflicts
 interlock daemon logs --follow   # what the daemon is doing
 interlock daemon autostart on    # start it at login (launchd or systemd)
 ```
+
+To see what it finds in VS Code as it finds it — conflicts coloured by severity, each branch's changes, and the lines in conflict highlighted — open your repository with the sidebar loaded:
+
+```bash
+code --extensionDevelopmentPath="$PWD/packages/vscode" /path/to/your/repo
+```
+
+See [`packages/vscode`](packages/vscode/README.md) for what it shows.
 
 Turning it off:
 
@@ -68,6 +74,7 @@ packages/
   daemon/        watcher, event bus, scheduler, SQLite store, localhost API
   mcp-server/    agent-facing MCP tools
   cli/           the `interlock` command
+  vscode/        VS Code sidebar: live conflicts, branches and activity
   dashboard/     React UI (branch map, conflict heatmap, evidence)
 eval/            evaluation harness, outside the workspace
 docs/            architecture and threat model

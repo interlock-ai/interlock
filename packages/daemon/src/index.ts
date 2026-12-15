@@ -24,3 +24,5 @@ export { LOG_FILE_MODE, createFileSink, openLogFile, rotatedLogPath } from './lo
 export type { FileSink } from './log-file.js';
 export { inspectPurge, purgeDataDir } from './purge.js';
 export type { PurgeOptions, PurgeReport } from './purge.js';
+export { watchRepository } from './watch-list.js';
+export type { WatchOutcome } from './watch-list.js';

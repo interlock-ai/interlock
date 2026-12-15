@@ -92,7 +92,28 @@ export type PairRunResult =
 
 /** Whether a repository's pairs are being judged; `failing` is null when nothing is waiting out a failure. */
 export interface AnalysisState {
+  /**
+   * Something about the repository is not judged yet: a branch settling, its
+   * pairs being planned, or a pair queued or running. Without it an empty list
+   * of Findings reads as "no conflicts" before anything has been looked at.
+   * A pair only waiting out a failure is not counted: that is `failing`.
+   */
+  readonly checking: boolean;
   readonly failing: AnalysisFailure | null;
+  /**
+   * Branches whose pairs could not be worked out: their newest plan failed,
+   * so which pairs to merge is not known and none of them was looked at.
+   * Cleared by the next plan of the branch that succeeds.
+   */
+  readonly unplanned: UnplannedBranches | null;
+}
+
+export interface UnplannedBranches {
+  readonly branches: number;
+  /** When the oldest of those failures happened. */
+  readonly since: string;
+  /** Why the newest failed, redacted. */
+  readonly reason: string;
 }
 
 /**
@@ -302,6 +323,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const hot = new Map<MergePairKey, HotPair>();
   /** Work that is not a run — planning — so `stop` and `idle` can wait for it. */
   const planning = new Set<Promise<void>>();
+  /** Plans in flight per repository, which `analysis` counts as checking. */
+  const planningFor = new Map<RepoId, number>();
+  /** Branches whose newest plan failed, until one succeeds. */
+  const unplanned = new Map<
+    BranchRefId,
+    { readonly repoId: RepoId; readonly since: number; at: number; reason: string }
+  >();
   let subscriptions: Subscription[] = [];
   let wake: unknown = null;
   let active = false;
@@ -380,14 +408,35 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       if (involves(run.candidate, branch)) run.controller.abort();
     }
 
+    const { repoId } = entry;
+    planningFor.set(repoId, (planningFor.get(repoId) ?? 0) + 1);
     track(
-      options.plan(entry.repoId, branch).then(async ({ candidates, declined }) => {
-        counts.noOverlap += declined;
-        for (const candidate of candidates) {
-          await enqueue(candidate, 'branch-moved', entry.cause);
-        }
-        pump();
-      }),
+      options
+        .plan(repoId, branch)
+        .then(
+          async ({ candidates, declined }) => {
+            unplanned.delete(branch);
+            counts.noOverlap += declined;
+            for (const candidate of candidates) {
+              await enqueue(candidate, 'branch-moved', entry.cause);
+            }
+            pump();
+          },
+          (error: unknown) => {
+            // Kept, not only logged: with nothing queued the repository would
+            // otherwise read as judged and clean.
+            const now = clock.now();
+            const reason = redact(reasonOf(error));
+            const known = unplanned.get(branch);
+            unplanned.set(branch, { repoId, since: known?.since ?? now, at: now, reason });
+            throw error;
+          },
+        )
+        .finally(() => {
+          const left = (planningFor.get(repoId) ?? 1) - 1;
+          if (left === 0) planningFor.delete(repoId);
+          else planningFor.set(repoId, left);
+        }),
     );
   };
 
@@ -746,6 +795,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const settling = pending.get(branch);
     if (settling !== undefined) clock.clearTimeout(settling.timer);
     pending.delete(branch);
+    unplanned.delete(branch);
     for (const [key, entry] of queue) if (involves(entry.candidate, branch)) queue.delete(key);
     for (const run of running.values()) {
       if (involves(run.candidate, branch)) run.controller.abort();
@@ -821,10 +871,31 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     },
 
     analysis(repoId: RepoId): AnalysisState {
+      const now = clock.now();
+      const checking =
+        planningFor.has(repoId) ||
+        [...pending.values()].some((settling) => settling.repoId === repoId) ||
+        [...running.values()].some((run) => run.candidate.pair.repoId === repoId) ||
+        [...queue].some(
+          ([key, entry]) =>
+            entry.candidate.pair.repoId === repoId &&
+            (entry.manual || (backoff.get(key)?.until ?? 0) <= now),
+        );
+      const stuck = [...unplanned.values()].filter((state) => state.repoId === repoId);
+      const unplannedState =
+        stuck.length === 0
+          ? null
+          : {
+              branches: stuck.length,
+              since: new Date(Math.min(...stuck.map((state) => state.since))).toISOString(),
+              reason: stuck.reduce((one, two) => (two.at > one.at ? two : one)).reason,
+            };
       const failing = [...backoff.values()].filter((state) => state.repoId === repoId);
-      if (failing.length === 0) return { failing: null };
+      if (failing.length === 0) return { checking, failing: null, unplanned: unplannedState };
       const newest = failing.reduce((one, two) => (two.at > one.at ? two : one));
       return {
+        checking,
+        unplanned: unplannedState,
         failing: {
           pairs: failing.length,
           failures: Math.max(...failing.map((state) => state.failures)),

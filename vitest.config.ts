@@ -25,6 +25,10 @@ const alias = {
   '@interlock/core': src('core'),
   '@interlock/daemon': src('daemon'),
   '@interlock/mcp-server': src('mcp-server'),
+  '@interlock/cli/client': fileURLToPath(
+    new URL('./packages/cli/src/client/index.ts', import.meta.url),
+  ),
+  '@interlock/cli': src('cli'),
 };
 
 export default defineConfig({
@@ -36,8 +40,8 @@ export default defineConfig({
           name: 'node',
           environment: 'node',
           include: [
-            'packages/{shared,core,daemon,mcp-server,cli}/src/**/*.test.ts',
-            'packages/{shared,core,daemon,mcp-server,cli}/test/**/*.test.ts',
+            'packages/{shared,core,daemon,mcp-server,cli,vscode}/src/**/*.test.ts',
+            'packages/{shared,core,daemon,mcp-server,cli,vscode}/test/**/*.test.ts',
             // Outside the workspace, so nothing else would notice the runner or
             // the scorer breaking until a report was due.
             'eval/**/*.test.ts',
@@ -78,6 +82,7 @@ export default defineConfig({
         'packages/core/src/**': { statements: 98, branches: 94, lines: 99, functions: 98 },
         'packages/daemon/src/**': { statements: 95, branches: 89, lines: 96, functions: 96 },
         'packages/cli/src/**': { statements: 89, branches: 84, lines: 90, functions: 79 },
+        'packages/vscode/src/**': { statements: 97, branches: 91, lines: 98, functions: 93 },
         // No `functions` floor: every tool is still a stub, so the number would
         // follow the tools being written rather than tested.
         'packages/mcp-server/src/**': { statements: 100, branches: 100, lines: 100 },

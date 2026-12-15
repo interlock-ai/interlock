@@ -1,0 +1,204 @@
+{
+  "name": "@interlock/vscode",
+  "displayName": "Interlock",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "VS Code sidebar for Interlock: the conflicts it finds between in-flight branches, what each branch is changing, and what changed, live. A client of the daemon API only.",
+  "license": "AGPL-3.0-only",
+  "publisher": "interlock-ai",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./main.cjs",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Interlock starts the daemon by running a program, so it waits until the folder is trusted."
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "interlock",
+          "title": "Interlock",
+          "icon": "media/interlock.svg"
+        }
+      ]
+    },
+    "views": {
+      "interlock": [
+        {
+          "id": "interlock.conflicts",
+          "name": "Conflicts"
+        },
+        {
+          "id": "interlock.branches",
+          "name": "Branches"
+        },
+        {
+          "id": "interlock.activity",
+          "name": "Activity"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "interlock.conflicts",
+        "contents": "Interlock is not running, so nothing is being checked.\n[Start Interlock](command:interlock.start)",
+        "when": "interlock.state == stopped"
+      },
+      {
+        "view": "interlock.conflicts",
+        "contents": "Interlock is running, and not watching this folder.\n[Watch This Folder](command:interlock.watchFolder)",
+        "when": "interlock.state == unwatched"
+      },
+      {
+        "view": "interlock.conflicts",
+        "contents": "Open the folder of a git repository to see what Interlock finds in it.",
+        "when": "interlock.state == noFolder"
+      },
+      {
+        "view": "interlock.conflicts",
+        "contents": "Connecting to Interlock\u2026",
+        "when": "!interlock.state"
+      }
+    ],
+    "commands": [
+      {
+        "command": "interlock.start",
+        "title": "Start Interlock",
+        "category": "Interlock",
+        "icon": "$(play)"
+      },
+      {
+        "command": "interlock.stop",
+        "title": "Stop Interlock",
+        "category": "Interlock",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "interlock.watchFolder",
+        "title": "Watch This Folder",
+        "category": "Interlock",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "interlock.refresh",
+        "title": "Refresh",
+        "category": "Interlock",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "interlock.dismissWrong",
+        "title": "Dismiss: Not a Real Conflict",
+        "category": "Interlock"
+      },
+      {
+        "command": "interlock.dismissKnown",
+        "title": "Dismiss: Known, Stop Showing It",
+        "category": "Interlock"
+      },
+      {
+        "command": "interlock.open",
+        "title": "Open Location",
+        "category": "Interlock"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "interlock.start",
+          "when": "view == interlock.conflicts && interlock.state == stopped",
+          "group": "navigation@1"
+        },
+        {
+          "command": "interlock.stop",
+          "when": "view == interlock.conflicts && interlock.state && interlock.state != stopped",
+          "group": "navigation@1"
+        },
+        {
+          "command": "interlock.refresh",
+          "when": "view == interlock.conflicts",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "interlock.dismissWrong",
+          "when": "view == interlock.conflicts && viewItem == finding",
+          "group": "dismiss@1"
+        },
+        {
+          "command": "interlock.dismissKnown",
+          "when": "view == interlock.conflicts && viewItem == finding",
+          "group": "dismiss@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "interlock.open",
+          "when": "false"
+        },
+        {
+          "command": "interlock.dismissWrong",
+          "when": "false"
+        },
+        {
+          "command": "interlock.dismissKnown",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Interlock",
+      "properties": {
+        "interlock.nodePath": {
+          "type": "string",
+          "default": "node",
+          "markdownDescription": "The Node.js the `interlock` command runs on, to start and stop the daemon and watch a folder. Node 24 or later; the editor's own is older. Set per machine only: a repository's own settings cannot choose what program the sidebar runs.",
+          "scope": "machine"
+        },
+        "interlock.dataDir": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Where the daemon keeps its state. Empty means `INTERLOCK_DATA_DIR`, then `~/.interlock`. Set per machine only: a repository's own settings cannot point the sidebar at another daemon's state.",
+          "scope": "machine"
+        },
+        "interlock.refreshSeconds": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "description": "How often the sidebar asks the daemon what it has found."
+        },
+        "interlock.notifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a notification when a new conflict is found."
+        }
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "main.cjs",
+    "media"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@interlock/cli": "workspace:*",
+    "@interlock/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@interlock/daemon": "workspace:*",
+    "@types/node": "^26.6.6",
+    "@types/vscode": "1.90.0"
+  }
+}

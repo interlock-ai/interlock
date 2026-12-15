@@ -10,17 +10,21 @@
  *   GET  /api/repos                       → watched repos
  *   GET  /api/repos/:id/branches          → in-flight branches and dirty state
  *   GET  /api/repos/:id/sessions          → live agent sessions
- *   POST /api/sessions                    → an agent hook reporting a session
- *   GET  /api/repos/:id/findings          → open findings, ranked
+ *   GET  /api/repos/:id/collection        → where its shadow collection is
+ *   GET  /api/repos/:id/analysis          → pairs that could not be judged
+ *   GET  /api/repos/:id/findings          → live findings: open ranked, then stale
  *   GET  /api/findings/:id                → finding with full evidence
+ *   GET  /api/budget                      → false-positive budget
+ *   POST /api/sessions                    → an agent hook reporting a session
  *   POST /api/repos/:id/check             → force-check a pair
+ *   POST /api/findings/:id/dismiss        → dismiss a finding
  *   GET  /api/repos/:id/order             → recommended merge order
  *   WS   /ws                              → live event stream for the dashboard
  *
- * The first five are served. The rest describe the shape being built toward and
- * are not routes yet: nothing produces findings, a merge order or a check, and a
- * route answering an empty list for them would say "no conflicts" rather than
- * "not built".
+ * All but the last two are served. Those describe the shape being built toward
+ * and are not routes yet: nothing produces a merge order or a stream, and a
+ * route answering an empty one would say "nothing to order" rather than "not
+ * built".
  */
 export { createApiServer } from './server.js';
 export type { ApiOptions, ApiServer, Bound } from './server.js';

@@ -16,14 +16,25 @@ import { Agent, request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { InterlockError, createLogger, resolveConfig, tokenPath, ulid } from '@interlock/shared';
+import {
+  InterlockError,
+  createLogger,
+  makePairKey,
+  resolveConfig,
+  tokenPath,
+  ulid,
+} from '@interlock/shared';
 import type {
   BranchRefId,
   Finding,
   FindingId,
   InterlockConfig,
   LogRecord,
+  MergePairId,
   RepoId,
+  Severity,
+  SnapshotId,
+  SpeculativeRunId,
 } from '@interlock/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createGitRunner } from '@interlock/core';
@@ -59,6 +70,8 @@ const ROUTES = [
   '/api/repos/x/check',
   '/api/budget',
   '/api/findings/x/dismiss',
+  '/api/repos/x/findings',
+  '/api/findings/x',
   '/api/nope',
 ] as const;
 
@@ -169,7 +182,7 @@ describe('localhost API', () => {
     dismiss = (id, request) => real.dismiss(id, request);
     const registry = createShadowRegistry({ runner: createGitRunner(), dataDir });
     collections = (repoId) => registry.state(repoId);
-    analysis = () => ({ failing: null });
+    analysis = () => ({ checking: false, failing: null, unplanned: null });
     checks = {
       run: (repoId, request, signal) => {
         asked.push({ repoId, request, signal });
@@ -659,12 +672,16 @@ describe('localhost API', () => {
         const repoId = await seed('/tmp/example');
         const response = await call(`/api/repos/${repoId}/analysis`, { token: bound.token });
         expect(response.status).toBe(200);
-        expect(response.body).toStrictEqual({ analysis: { failing: null } });
+        expect(response.body).toStrictEqual({
+          analysis: { checking: false, failing: null, unplanned: null },
+        });
       });
 
       it('serves what the scheduler holds for the repository in the path', async () => {
         const repoId = await seed('/tmp/example');
         const state: AnalysisState = {
+          checking: true,
+          unplanned: null,
           failing: {
             pairs: 2,
             failures: 3,
@@ -789,6 +806,173 @@ describe('localhost API', () => {
           failing: { failures: 1 },
         });
       });
+    });
+  });
+
+  describe('the findings routes', () => {
+    const AT = '2026-12-15T10:00:00.000Z';
+    let repoId: RepoId;
+    let runId: SpeculativeRunId;
+    let a: BranchRefId;
+    let b: BranchRefId;
+
+    const finding = (overrides: Partial<Finding> = {}): Finding => ({
+      id: ulid<FindingId>(),
+      runId,
+      kind: 'textual',
+      rule: 'overlapping-edit',
+      severity: 'medium',
+      confidence: 1,
+      status: 'open',
+      title: 'Both branches changed the same lines',
+      description: '',
+      attribution: { branchA: a, branchB: b, originBranch: null, rationale: '' },
+      evidence: [
+        {
+          type: 'span',
+          branchRefId: a,
+          path: 'app.ts',
+          startLine: 2,
+          endLine: 2,
+          excerpt: 'return 1;',
+        },
+      ],
+      firstSeenAt: AT,
+      updatedAt: AT,
+      resolvedAt: null,
+      ...overrides,
+    });
+
+    beforeEach(async () => {
+      repoId = ulid<RepoId>();
+      await store.upsertRepo({
+        id: repoId,
+        rootPath: join(dataDir, 'repo'),
+        defaultBranch: 'main',
+        shadowPath: join(dataDir, 'shadows', repoId),
+        config: {},
+        discoveredAt: AT,
+        lastSeenAt: AT,
+      });
+      const branch = async (name: string): Promise<BranchRefId> =>
+        (
+          await store.upsertBranchRef({
+            id: ulid<BranchRefId>(),
+            repoId,
+            ref: `refs/heads/${name}`,
+            name,
+            headSha: 'a'.repeat(40),
+            worktreePath: null,
+            dirty: null,
+            sessionId: null,
+            firstSeenAt: AT,
+            updatedAt: AT,
+          })
+        ).id;
+      a = await branch('a');
+      b = await branch('b');
+      const pair = await store.upsertMergePair({
+        id: ulid<MergePairId>(),
+        repoId,
+        a,
+        b,
+        key: makePairKey(a, b),
+        mergeBaseSha: 'b'.repeat(40),
+        priority: 0,
+        lastRunAt: null,
+        stale: false,
+      });
+      runId = ulid<SpeculativeRunId>();
+      await store.upsertRun({
+        id: runId,
+        mergePairId: pair.id,
+        snapshotA: ulid<SnapshotId>(),
+        snapshotB: ulid<SnapshotId>(),
+        status: 'complete',
+        mergeOutcome: null,
+        analyzerResults: [],
+        findingIds: [],
+        startedAt: AT,
+        finishedAt: AT,
+        durationMs: 1,
+      });
+    });
+
+    const list = async (id: string = repoId): Promise<Finding[]> => {
+      const response = await call(`/api/repos/${id}/findings`, { token: bound.token });
+      expect(response.status).toBe(200);
+      return (response.body as { findings: Finding[] }).findings;
+    };
+
+    it('answers a repository nothing was found in with an empty list', async () => {
+      expect(await list()).toEqual([]);
+    });
+
+    it('lists open Findings by severity, then stale ones newest first, with their evidence', async () => {
+      const at = (minute: number): string =>
+        `2026-12-15T10:${String(minute).padStart(2, '0')}:00.000Z`;
+      const raised = (severity: Severity, status: Finding['status'], minute: number): Finding =>
+        finding({ severity, status, updatedAt: at(minute) });
+      const low = raised('low', 'open', 1);
+      const high = raised('high', 'open', 2);
+      const olderStale = raised('high', 'stale', 3);
+      const newerStale = raised('medium', 'stale', 4);
+      for (const each of [low, newerStale, high, olderStale]) await store.raiseFinding(each);
+
+      const findings = await list();
+
+      expect(findings.map((each) => each.id)).toEqual([
+        high.id,
+        low.id,
+        newerStale.id,
+        olderStale.id,
+      ]);
+      expect(findings[0]!.evidence).toEqual(high.evidence);
+    });
+
+    it('leaves out dismissed and resolved Findings, which a reader is not owed', async () => {
+      const open = finding();
+      const dismissed = finding({ id: ulid<FindingId>() });
+      const resolved = finding({ id: ulid<FindingId>() });
+      for (const each of [open, dismissed, resolved]) await store.raiseFinding(each);
+      await store.dismissFinding(dismissed.id, { reason: 'known', note: null, dismissedAt: AT });
+      await store.upsertFinding({ ...resolved, status: 'resolved', resolvedAt: AT });
+
+      expect((await list()).map((each) => each.id)).toEqual([open.id]);
+    });
+
+    it('says a repository is missing rather than answering that nothing was found', async () => {
+      const response = await call(`/api/repos/${ulid<RepoId>()}/findings`, { token: bound.token });
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: { code: 'REPO_NOT_FOUND' } });
+    });
+
+    it('serves one Finding with its full evidence', async () => {
+      const raised = finding();
+      await store.raiseFinding(raised);
+
+      const response = await call(`/api/findings/${raised.id}`, { token: bound.token });
+
+      expect(response.status).toBe(200);
+      expect((response.body as { finding: Finding }).finding).toEqual(raised);
+    });
+
+    it('answers a Finding the store does not hold with 404, and a segment that is no id with 400', async () => {
+      const missing = await call(`/api/findings/${ulid()}`, { token: bound.token });
+      expect(missing.status).toBe(404);
+      expect(missing.body).toMatchObject({ error: { code: 'FINDING_NOT_FOUND' } });
+
+      const malformed = await call('/api/findings/nope', { token: bound.token });
+      expect(malformed.status).toBe(400);
+      expect(malformed.body).toMatchObject({ error: { code: 'API_REQUEST_INVALID' } });
+    });
+
+    it('answers GET alone', async () => {
+      for (const path of [`/api/repos/${repoId}/findings`, `/api/findings/${ulid()}`]) {
+        const response = await call(path, { token: bound.token, method: 'POST', body: {} });
+        expect(response.status, path).toBe(405);
+        expect(response.headers.allow).toBe('GET');
+      }
     });
   });
 

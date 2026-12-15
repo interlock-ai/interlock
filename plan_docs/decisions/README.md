@@ -14,6 +14,7 @@ One record per hard-to-reverse decision: repository strategy, license, storage, 
 | [0006](0006-behavioural-and-undetectable-semantic-cases.md) | Behavioural semantic cases go to the targeted tests; the duplicate is out of scope | accepted |
 | [0007](0007-sandbox-writes-and-caches.md)                   | Sandbox writes and caches                                                          | accepted |
 | [0008](0008-in-process-typescript-service.md)               | TypeScript in core, as a language service per slot in a worker thread              | accepted |
+| [0009](0009-editor-sidebar.md)                              | An editor sidebar as a client of the localhost API                                 | accepted |
 
 ## How to add one
 

@@ -94,6 +94,25 @@ importers:
         specifier: ^26.6.6
         version: 26.6.6
 
+  packages/vscode:
+    dependencies:
+      '@interlock/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@interlock/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@interlock/daemon':
+        specifier: workspace:*
+        version: link:../daemon
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      '@types/vscode':
+        specifier: 1.90.0
+        version: 1.90.0
+
 packages:
 
   '@babel/helper-string-parser@7.29.15':
@@ -473,6 +492,9 @@ packages:
 
   '@types/node@26.6.6':
     resolution: {integrity: sha512-MzQj+8Kx3XI40OmUAE6Qoh58ZMNstNNMwn2nfd3qWsfe7nDNSqJNzes4njhz6AHwrSHOffSLwXU6yb474Q4aog==}
+
+  '@types/vscode@1.90.0':
+    resolution: {integrity: sha512-oT+ZJL7qHS9Z8bs0+WKf/kQ27qWYR3trsXpq46YDjFqBsMLG4ygGGjPaJ2tyrH0wJzjOEmDyg9PDJBBhWg9pkQ==}
 
   '@typescript-eslint/eslint-plugin@8.73.0':
     resolution: {integrity: sha512-UkygMFer53Yzn29MCYFTHf34hGXf5KJhiDWfIm1tXtXRrym1CS6l5H9Y3yCtPWChpC0/f93H88gdj8tN0dd4kw==}
@@ -1352,6 +1374,8 @@ snapshots:
   '@types/node@26.6.6':
     dependencies:
       undici-types: 8.9.0
+
+  '@types/vscode@1.90.0': {}
 
   '@typescript-eslint/eslint-plugin@8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3))(eslint@10.15.0(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)':
     dependencies:

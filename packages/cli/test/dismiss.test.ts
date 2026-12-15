@@ -8,6 +8,7 @@ import { createDaemon } from '@interlock/daemon';
 import type { Daemon } from '@interlock/daemon';
 import { createLogger, resolveConfig, ulid } from '@interlock/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { connectDaemon } from '../src/client/index.js';
 import { runCheck } from '../src/commands/check.js';
 import { runDismiss } from '../src/commands/dismiss.js';
 import { runStatus } from '../src/commands/status.js';
@@ -138,6 +139,22 @@ describe('interlock dismiss', () => {
       expect(stdout()).toContain('one and two: no open conflicts, 1 dismissed');
       expect(stdout()).toContain(`  overlapping-edit  config.ts  as wrong  finding ${id}`);
       expect(printedIds()).toEqual([]);
+    });
+
+    it('lists the open Finding to a client, and stops once it is dismissed', async () => {
+      const client = await connectDaemon(dataDir);
+      const [repo] = await client.repos();
+
+      expect((await client.findings(repo!.id)).map((finding) => finding.id)).toEqual([id]);
+      expect(await client.finding(id)).toMatchObject({
+        id,
+        status: 'open',
+        rule: 'overlapping-edit',
+      });
+
+      expect(await dismiss(id, '--reason', 'known')).toBe(0);
+      expect(await client.findings(repo!.id)).toEqual([]);
+      expect(await client.finding(id)).toMatchObject({ id, status: 'dismissed' });
     });
 
     it('raises the conflict again, under a new id, once a side changes', async () => {

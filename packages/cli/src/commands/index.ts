@@ -3,6 +3,7 @@ import { checkCommand } from './check.js';
 import { daemonCommand } from './daemon.js';
 import { dismissCommand } from './dismiss.js';
 import { hookCommand } from './hook.js';
+import { initCommand } from './init.js';
 import { statusCommand } from './status.js';
 import type { Command } from './command.js';
 
@@ -21,6 +22,8 @@ export type { DaemonIo } from './daemon.js';
 export { dismissCommand, runDismiss } from './dismiss.js';
 export type { DismissIo } from './dismiss.js';
 export { MAX_STDIN_BYTES, hookCommand, readBounded, runHook } from './hook.js';
+export { initCommand, runInit } from './init.js';
+export type { InitIo } from './init.js';
 export type { HookIo } from './hook.js';
 export { runStatus, statusCommand } from './status.js';
 export type { StatusIo } from './status.js';
@@ -35,6 +38,7 @@ export const COMMANDS: readonly Command[] = [
   checkCommand,
   dismissCommand,
   daemonCommand,
+  initCommand,
   {
     name: 'watch',
     summary: 'Follow findings live in the terminal',
@@ -44,11 +48,6 @@ export const COMMANDS: readonly Command[] = [
     name: 'order',
     summary: 'Show the recommended landing order for in-flight branches',
     run: todo('order'),
-  },
-  {
-    name: 'init',
-    summary: 'Set up Interlock for a repository, including agent hooks',
-    run: todo('init'),
   },
   {
     name: 'doctor',

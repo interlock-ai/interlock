@@ -30,6 +30,11 @@ later read, say.
  */
 export const INTERLOCK_ERROR_CODES = [
   'CONFIG_INVALID',
+  /**
+   * A config file that is valid but could not be written now: another writer
+   * holds it, or the directory refused the write. Tried again, it can succeed.
+   */
+  'CONFIG_WRITE_FAILED',
   'REPO_NOT_FOUND',
   'REPO_NOT_GIT',
   'REPO_BARE',

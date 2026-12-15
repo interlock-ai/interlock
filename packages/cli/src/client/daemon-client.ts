@@ -47,6 +47,14 @@ export interface DaemonClient {
    * that says why it ran out.
    */
   check(repoId: Repo['id'], request: CheckRequest): Promise<CheckReport>;
+  /**
+   * A repository's live Findings: open ones, most severe first, then ones
+   * whose branches moved since they were last verified. Dismissed and
+   * resolved ones are not among them.
+   */
+  findings(repoId: Repo['id']): Promise<Finding[]>;
+  /** One Finding by id, with its full evidence, whatever its status. */
+  finding(findingId: string): Promise<Finding>;
   /** Dismiss one open Finding, answered with it as dismissed. */
   dismiss(findingId: string, request: DismissRequest): Promise<Finding>;
   /** How often Findings were dismissed as wrong, over each window the daemon reports. */
@@ -102,7 +110,18 @@ export interface CollectionFailure {
  * failing until a run fails again.
  */
 export interface AnalysisState {
+  /** Something in the repository is not judged yet, so no Findings is not yet "clean". */
+  readonly checking: boolean;
   readonly failing: AnalysisFailure | null;
+  /** Branches whose pairs could not be worked out, so none of them was looked at. */
+  readonly unplanned: UnplannedBranches | null;
+}
+
+export interface UnplannedBranches {
+  readonly branches: number;
+  readonly since: string;
+  /** Why the newest failed: the daemon's words, already redacted. */
+  readonly reason: string;
 }
 
 /** Pairs whose newest run could not judge them, each backing off before it runs again. */
@@ -304,6 +323,14 @@ export async function connectDaemon(dataDir: string): Promise<DaemonClient> {
             }),
         })
       ).check;
+    },
+    async findings(repoId: Repo['id']): Promise<Finding[]> {
+      const encoded = encodeURIComponent(repoId);
+      return (await request<{ findings: Finding[] }>(`/api/repos/${encoded}/findings`)).findings;
+    },
+    async finding(findingId: string): Promise<Finding> {
+      const encoded = encodeURIComponent(findingId);
+      return (await request<{ finding: Finding }>(`/api/findings/${encoded}`)).finding;
     },
     async dismiss(findingId: string, body: DismissRequest): Promise<Finding> {
       const encoded = encodeURIComponent(findingId);
@@ -575,10 +602,23 @@ export function parseAnalysis(value: unknown, path: string): AnalysisState {
   };
 
   if (!isRecord(value)) throw invalid('analysis');
-  if (value.failing === null) return { failing: null };
+  if (typeof value.checking !== 'boolean') throw invalid('checking');
+  const checking = value.checking;
+  let unplanned: UnplannedBranches | null = null;
+  if (value.unplanned !== null) {
+    if (!isRecord(value.unplanned)) throw invalid('unplanned');
+    unplanned = {
+      branches: atLeastOne(value.unplanned.branches, 'unplanned.branches'),
+      since: instant(value.unplanned.since, 'unplanned.since'),
+      reason: text(value.unplanned.reason, 'unplanned.reason'),
+    };
+  }
+  if (value.failing === null) return { checking, failing: null, unplanned };
   if (!isRecord(value.failing)) throw invalid('failing');
   const fields = value.failing;
   return {
+    checking,
+    unplanned,
     failing: {
       pairs: atLeastOne(fields.pairs, 'failing.pairs'),
       failures: atLeastOne(fields.failures, 'failing.failures'),

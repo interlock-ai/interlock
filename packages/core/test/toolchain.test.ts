@@ -687,6 +687,7 @@ describe('detectToolchain', () => {
             'packages/daemon/tsconfig.json',
             'packages/mcp-server/tsconfig.json',
             'packages/shared/tsconfig.json',
+            'packages/vscode/tsconfig.json',
           ],
         },
         build: { status: 'supported', origin: 'detected', argv: ['pnpm', 'run', 'build'] },

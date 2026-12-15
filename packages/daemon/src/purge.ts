@@ -66,12 +66,22 @@ const KNOWN_ENTRIES: ReadonlySet<string> = new Set([
   'daemon.log',
   'daemon.log.1',
   'config.json',
+  // `interlock init`'s lock on it, and SQLite's journal beside that.
+  'config.lock',
+  'config.lock-journal',
   'shadows',
   'worktrees',
 ]);
 
-/** Staging files a crash can leave: the runtime file's by pid, the token's by random suffix. */
-const KNOWN_STAGING = [/^daemon\.json\.\d+\.tmp$/u, /^token\.[0-9a-f]+\.tmp$/u];
+/**
+ * Staging files a crash can leave: the runtime file's by pid, the token's and
+ * the config file's by random suffix.
+ */
+const KNOWN_STAGING = [
+  /^daemon\.json\.\d+\.tmp$/u,
+  /^token\.[0-9a-f]+\.tmp$/u,
+  /^config\.json\.[0-9a-f]+\.tmp$/u,
+];
 
 /** Entries that must be directories when present, or the walk would treat a file as a tree. */
 const KNOWN_DIRECTORIES: ReadonlySet<string> = new Set(['shadows', 'worktrees']);

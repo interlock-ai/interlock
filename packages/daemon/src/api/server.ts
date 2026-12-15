@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { rankFindings } from '@interlock/core';
 import { INTERLOCK_PROTOCOL_VERSION, InterlockError, isInterlockError } from '@interlock/shared';
-import type { InterlockConfig, Logger, RepoId } from '@interlock/shared';
+import type { Finding, InterlockConfig, Logger, RepoId } from '@interlock/shared';
 import { parseSessionRegistration } from '../hooks/index.js';
 import type { SessionRegistry } from '../hooks/index.js';
 import { budgetReport } from '../budget.js';
@@ -275,7 +276,8 @@ export function createApiServer(options: ApiOptions): ApiServer {
         tail === 'branches' ||
         tail === 'sessions' ||
         tail === 'collection' ||
-        tail === 'analysis'
+        tail === 'analysis' ||
+        tail === 'findings'
       ) {
         // Checked rather than assumed: `listBranchRefs` answers an empty list
         // for a repository that does not exist, which reads as "no branches"
@@ -291,6 +293,8 @@ export function createApiServer(options: ApiOptions): ApiServer {
           send(response, 200, { branches: await store.listBranchRefs(id as RepoId) });
         } else if (tail === 'collection') {
           send(response, 200, { collection: options.collections(id as RepoId) });
+        } else if (tail === 'findings') {
+          send(response, 200, { findings: liveOrder(await store.listLiveFindings(id as RepoId)) });
         } else if (tail === 'analysis') {
           send(response, 200, {
             analysis: options.analysis(id as RepoId),
@@ -300,6 +304,20 @@ export function createApiServer(options: ApiOptions): ApiServer {
         }
         return;
       }
+    }
+
+    if (segments.length === 3 && segments[0] === 'api' && segments[1] === 'findings') {
+      const id = parseFindingId(segments[2]!);
+      const finding = await store.getFinding(id);
+      if (finding === null) {
+        throw new InterlockError('FINDING_NOT_FOUND', 'No such Finding', {
+          details: { findingId: id },
+          remedy:
+            'List open Findings at /api/repos/:id/findings; a resolved one may have been pruned.',
+        });
+      }
+      send(response, 200, { finding });
+      return;
     }
 
     // Not `REPO_NOT_FOUND`: a client matching on that would report a repository
@@ -375,6 +393,22 @@ export function createApiServer(options: ApiOptions): ApiServer {
       });
     },
   };
+}
+
+/**
+ * A repository's live Findings as a reader should meet them: open ones in
+ * `rankFindings` order, then stale ones, newest first.
+ *
+ * Stale ones are kept rather than dropped: a branch that moved has not had its
+ * conflict re-verified, and leaving it out would read as the conflict having
+ * gone. Dismissed ones are left out — a human said they are not worth showing,
+ * and the store keeps them live only so a dismissal can hold.
+ */
+function liveOrder(live: readonly Finding[]): Finding[] {
+  const stale = live
+    .filter((finding) => finding.status === 'stale')
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  return [...rankFindings(live), ...stale];
 }
 
 /** Loopback bind failures are worth naming: a taken port is the common one. */

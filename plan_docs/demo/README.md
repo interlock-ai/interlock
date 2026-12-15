@@ -12,6 +12,7 @@ Scripted, reproducible walkthroughs. Record them as the capability lands.
 | `05-agent-adapts.md`                           | the same collision with and without the MCP server enabled                   |
 | `06-dashboard.md`                              | heatmap, evidence view, live updates                                         |
 | `07-merge-order.md`                            | recommended landing order versus FIFO on a replayed scenario                 |
+| [08-editor-sidebar.md](08-editor-sidebar.md)   | the sidebar: a textual and a semantic conflict appear and clear, unasked     |
 
 ## Rules for a demo doc
 

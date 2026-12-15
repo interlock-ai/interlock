@@ -25,6 +25,7 @@ flowchart TB
     subgraph surfaces[Surfaces]
         MCP[MCP Server]
         CLI[CLI]
+        VSC[VS Code sidebar]
         DASH[Dashboard]
     end
 
@@ -32,10 +33,13 @@ flowchart TB
     CC <-->|tools| MCP
     CX <-->|tools| MCP
     H --> CLI
+    H --> VSC
     H --> DASH
 
     MCP --> API[HTTP/WS API]
     CLI --> API
+    VSC --> API
+    VSC -->|start, stop, watch| CLI
     DASH --> API
     API --- ST
 
@@ -57,6 +61,7 @@ The sandbox is a fresh container per command, created with `--pull=never` and re
 | `@interlock/daemon`     | watcher, bus, scheduler, store, API, composition root | shared, core                                                    |
 | `@interlock/mcp-server` | agent-facing tools                                    | shared (+ daemon API over HTTP)                                 |
 | `@interlock/cli`        | `interlock` command                                   | shared, daemon (to start and purge it) (+ daemon API over HTTP) |
+| `@interlock/vscode`     | VS Code sidebar                                       | shared, cli (its API client; runs the command) (+ daemon API)   |
 | `@interlock/dashboard`  | React UI                                              | shared (+ daemon API over HTTP)                                 |
 
 Dependencies point one way. `shared` imports no sibling; `core` never imports a runtime package. Both are enforced in `eslint.config.js`.
@@ -82,6 +87,8 @@ Every step publishes an event with a `causedBy` pointer, so a Finding can be wal
 `interlock check` runs this path on demand for one named pair, through the daemon, which is the only writer of the shadows and the store. `POST /api/repos/:id/check` runs a watcher pass over the repository first, so the pair is judged on what is on disk now and a branch made a moment ago can be named; plans the pair whatever its overlap; queues it ahead of everything else, past any backoff; and waits for the run launched from that request, up to a deadline the caller sets, asking again if a side moves under it. It answers with the pair's open Findings read from the store, not with what the run did: a run that merges nothing because the content was already judged is still an answer. It is the API's second write route, beside the session hook, and takes the same token. The answer lists dismissed conflicts that still stand beside the open ones; they leave the pair clean.
 
 `interlock dismiss <finding> --reason wrong|known` records a person's verdict on one open or stale Finding, through `POST /api/findings/:id/dismiss`, the API's third write route, behind the same token. A dismissal is the conflict's identity — rule, pair and path — at its content: each side's blob of the conflicted file, read by branch rather than by position. Reconciliation, which a run and a verdict served from the cache both go through, matches found findings against live dismissals on both, so a cache hit behaves exactly as a run. The dismissal is published as `finding.dismissed`, caused by the finding's own `finding.raised`. `wrong` says the finding is a false positive; `known` says it is real and not worth hearing about again at this content.
+
+`GET /api/repos/:id/findings` serves a repository's live Findings as the store holds them, without running anything: open ones most severe first, then confident, then newest — then stale ones, whose branches moved since they were last verified, newest first. Dismissed and resolved ones are not listed. `GET /api/findings/:id` serves one with its full evidence, whatever its status. Both are read routes behind the same token. The VS Code sidebar polls them every two seconds, with the branches, sessions and analysis state beside them, and draws each answer whole: a Finding appears in it within one poll of being raised, with nothing run by hand. The analysis state says whether anything in the repository is still settling, being planned or being merged, whether any pair is waiting out a failure, and whether any branch's pairs could not be worked out at all, so an empty list is shown as clean only once nothing is left to judge and nothing failed. It starts and stops the daemon, and adds a repository to the watch list, by running the `interlock` command, so those behave as they do in a terminal.
 
 The false-positive budget is counted from those dismissals: per UTC hour, analyzer kind and rule, Findings first raised and, of those, how many have since been dismissed as wrong or as known. The counts are written in the transaction that raises or dismisses, and retention never prunes them. `GET /api/budget` and `interlock status` report the last 24 and 168 whole UTC hours, the current one included, each with the instant it starts; the rate is dismissed-as-wrong over raised, and with nothing raised it is no data rather than 0%. Delivery is reported as not measured. The rate is a list of detector bugs to fix and never a threshold: nothing reads it to decide whether to raise a Finding.
 

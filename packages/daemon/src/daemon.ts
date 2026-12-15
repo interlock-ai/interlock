@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createGitRunner } from '@interlock/core';
+import type { createTypecheckRegistry } from '@interlock/core';
 import type { GitRunner } from '@interlock/core';
 import { INTERLOCK_PROTOCOL_VERSION } from '@interlock/shared';
 import type { DaemonRuntime, EventRecord, InterlockConfig, Logger } from '@interlock/shared';
@@ -25,6 +26,8 @@ import type { RunPipeline } from './scheduler/run-pipeline.js';
 import { createShadowCollector, createShadowRegistry } from './shadows.js';
 import { openStore } from './store/index.js';
 import type { Store } from './store/index.js';
+import { openTypecheck } from './typecheck.js';
+import type { Typecheck } from './typecheck.js';
 import { createWatcher } from './watcher/index.js';
 import type { WatchFactory, Watcher } from './watcher/index.js';
 
@@ -55,6 +58,12 @@ export interface DaemonOptions {
   readonly watchFactory?: WatchFactory;
   /** Overridable so a test does not wait out the retention cadence. */
   readonly retentionIntervalMs?: number;
+  /**
+   * Where the type-check registry comes from: its worker threads are a
+   * process boundary Node does not report, so a test that must see them all
+   * end wraps the real registry here.
+   */
+  readonly typecheckRegistry?: typeof createTypecheckRegistry;
 }
 
 export interface Daemon {
@@ -101,6 +110,8 @@ export function createDaemon(options: DaemonOptions): Daemon {
   let watcher: Watcher | null = null;
   let pipeline: RunPipeline | null = null;
   let scheduler: Scheduler | null = null;
+  /** The type-check services of the hot slots, closed once no run can ask for one. */
+  let typechecks: Typecheck | null = null;
   let runtime: DaemonRuntime | null = null;
   /**
    * Reaps agent sessions on the same cadence the watcher reconciles on.
@@ -228,7 +239,25 @@ export function createDaemon(options: DaemonOptions): Daemon {
         });
       }, cadence);
 
-      const runs = createRunPipeline({ store, bus, runner, shadows, logger: options.logger });
+      const typecheck = config.analyzers.typecheck
+        ? openTypecheck({
+            config,
+            runner,
+            logger: options.logger,
+            ...(options.typecheckRegistry === undefined
+              ? {}
+              : { registry: options.typecheckRegistry }),
+          })
+        : null;
+      typechecks = typecheck;
+      const runs = createRunPipeline({
+        store,
+        bus,
+        runner,
+        shadows,
+        logger: options.logger,
+        ...(typecheck === null ? {} : { analyzers: typecheck.analyzers, slots: typecheck }),
+      });
       pipeline = runs;
       runs.attach();
       const scheduling = createScheduler({
@@ -322,6 +351,9 @@ export function createDaemon(options: DaemonOptions): Daemon {
     scheduler = null;
     pipeline?.detach();
     pipeline = null;
+    // After the runs: a check in flight holds a service until it lands.
+    await typechecks?.close();
+    typechecks = null;
 
     if (reaper !== null) {
       clearInterval(reaper);

@@ -36,6 +36,8 @@ const USAGE = [
 interface Options {
   readonly path: string;
   readonly dataDir: string;
+  /** Whether `--data-dir` chose it, which every later command then has to be told. */
+  readonly dataDirGiven: boolean;
   readonly help: boolean;
 }
 
@@ -60,24 +62,41 @@ function usage(message: string): InterlockError {
 }
 
 function parseArgs(args: readonly string[], io: InitIo): Options {
-  const help = args.includes('--help') || args.includes('-h');
-  let dataDir = dataDirFrom(io.env);
+  if (args.includes('--help') || args.includes('-h')) {
+    return { path: '', dataDir: '', dataDirGiven: false, help: true };
+  }
+  let given: string | null = null;
   const paths: string[] = [];
-  if (help) return { path: '', dataDir, help };
-
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!;
     if (arg === '--data-dir') {
       const next = args[++index];
       if (next === undefined || next.startsWith('--')) throw usage('--data-dir needs a value');
-      dataDir = next;
-    } else if (arg.startsWith('--data-dir=')) dataDir = arg.slice('--data-dir='.length);
+      given = next;
+    } else if (arg.startsWith('--data-dir=')) given = arg.slice('--data-dir='.length);
     else if (arg.startsWith('-')) throw usage(`Unknown option: ${safeText(arg)}`);
     else paths.push(arg);
   }
   if (paths.length > 1) throw usage('Name one repository at a time');
-  if (dataDir === '') throw usage('--data-dir needs a path');
-  return { path: resolve(io.cwd(), paths[0] ?? '.'), dataDir, help };
+  if (given === '') throw usage('--data-dir needs a path');
+  const path = resolve(io.cwd(), paths[0] ?? '.');
+  // The environment is read only when nothing overrides it, so a bad
+  // INTERLOCK_DATA_DIR does not refuse a command that never uses it.
+  if (given !== null) {
+    return { path, dataDir: resolve(io.cwd(), given), dataDirGiven: true, help: false };
+  }
+  return { path, dataDir: dataDirFrom(io.env), dataDirGiven: false, help: false };
+}
+
+/**
+ * A command to print for the user to run next. The daemon finds its data dir
+ * only in the environment, so one chosen by `--data-dir` is carried there,
+ * quoted for a POSIX shell.
+ */
+function nextCommand(command: string, options: Options): string {
+  if (!options.dataDirGiven) return `\`${command}\``;
+  const quoted = `'${options.dataDir.replaceAll("'", "'\\''")}'`;
+  return `\`INTERLOCK_DATA_DIR=${quoted} ${command}\``;
 }
 
 /**
@@ -143,10 +162,12 @@ export async function runInit(args: readonly string[], io: InitIo = processIo): 
       return EXIT_OK;
     }
     io.out(`Watching ${root}, listed in ${safeText(outcome.configPath)}.\n`);
+    const stop = safeText(nextCommand('interlock daemon stop', options));
+    const start = safeText(nextCommand('interlock daemon start', options));
     io.out(
       (await daemonRunning(options.dataDir))
-        ? 'The daemon is running: restart it to start watching, with `interlock daemon stop` and then `interlock daemon start`.\n'
-        : 'Start the daemon to begin: `interlock daemon start`.\n',
+        ? `The daemon is running: restart it to start watching, with ${stop} and then ${start}.\n`
+        : `Start the daemon to begin: ${start}.\n`,
     );
     return EXIT_OK;
   } catch (error) {

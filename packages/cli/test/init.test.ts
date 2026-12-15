@@ -27,18 +27,23 @@ describe('interlock init', () => {
   const git = (dir: string, ...args: string[]): string =>
     execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe', encoding: 'utf8' });
 
-  const init = (...args: string[]): Promise<number> => {
+  const initWith = (
+    env: Record<string, string | undefined>,
+    ...args: string[]
+  ): Promise<number> => {
     out = [];
     err = [];
     return runInit(args, {
       out: (text) => out.push(text),
       err: (text) => err.push(text),
-      // The data dir comes from here unless a test passes --data-dir, so a real
-      // INTERLOCK_DATA_DIR cannot reach the suite.
-      env: { INTERLOCK_DATA_DIR: dataDir },
+      env,
       cwd: () => cwd,
     });
   };
+  // The data dir comes from here unless a test passes --data-dir, so a real
+  // INTERLOCK_DATA_DIR cannot reach the suite.
+  const init = (...args: string[]): Promise<number> =>
+    initWith({ INTERLOCK_DATA_DIR: dataDir }, ...args);
   const stdout = (): string => out.join('');
   const stderr = (): string => err.join('');
 
@@ -62,6 +67,8 @@ describe('interlock init', () => {
     execFileSync('git', ['init', '-q', '-b', 'main', root], { stdio: 'pipe' });
     git(root, 'config', 'user.name', 'Interlock Test');
     git(root, 'config', 'user.email', 'test@example.invalid');
+    git(root, 'config', 'maintenance.auto', 'false');
+    git(root, 'config', 'gc.auto', '0');
     writeFileSync(join(root, 'a.ts'), 'export const a = 1;\n');
     git(root, 'add', '-A');
     git(root, 'commit', '-qm', 'base');
@@ -99,6 +106,28 @@ describe('interlock init', () => {
 
     expect(await init(`--data-dir=${dataDir}`, root)).toBe(0);
     expect(loadConfig(dataDir).repos).toEqual([root]);
+  });
+
+  it('carries a --data-dir into the commands it says to run next', async () => {
+    const elsewhere = join(base, "it's here");
+
+    expect(await init('--data-dir', elsewhere)).toBe(0);
+
+    expect(stdout()).toContain(
+      "Start the daemon to begin: `INTERLOCK_DATA_DIR='" +
+        join(base, "it'\\''s here") +
+        "' interlock daemon start`.",
+    );
+  });
+
+  it('reads INTERLOCK_DATA_DIR only when nothing overrides it', async () => {
+    const bad = { INTERLOCK_DATA_DIR: 'relative' };
+
+    expect(await initWith(bad, '--help')).toBe(0);
+    expect(await initWith(bad, '--data-dir', dataDir)).toBe(0);
+    expect(loadConfig(dataDir).repos).toEqual([root]);
+    expect(await initWith(bad)).toBe(64);
+    expect(stderr()).toContain('INTERLOCK_DATA_DIR must be an absolute path');
   });
 
   it('says a repository is watched already, and writes nothing', async () => {

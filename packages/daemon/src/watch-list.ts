@@ -1,4 +1,15 @@
-import { readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createGitRunner, openUserRepo } from '@interlock/core';
 import type { GitRunner } from '@interlock/core';
 import { InterlockError, configPath, loadConfig, parseConfigFile } from '@interlock/shared';
@@ -28,6 +39,18 @@ export interface WatchOutcome {
 /** Owner-only, like everything else under the data dir, for a file this creates. */
 const CONFIG_FILE_MODE = 0o600;
 
+/** Held only while the config file is read, extended and replaced. */
+const CONFIG_LOCK_FILENAME = 'config.lock';
+
+/**
+ * How long a second `init` waits for the first. The read-modify-write it waits
+ * on is one small file, so a holder past this is stuck rather than busy.
+ */
+const CONFIG_LOCK_TIMEOUT_MS = 10_000;
+
+/** SQLite's code for a lock another connection holds. */
+const SQLITE_BUSY = 5;
+
 /**
  * Add the repository holding `path` to the watch list.
  *
@@ -55,33 +78,97 @@ export async function watchRepository(
   // Read through the loader first: a file the daemon would refuse is refused
   // here too, before anything is added to it.
   const current = loadConfig(dataDir);
-  if (current.repos.some((repo) => sameDirectory(repo, root))) {
-    return { root, added: false, configPath: file };
-  }
-  await refuseDataDirInRepos(dataDir, [root], runner);
+  // Every repository the daemon would watch, not only this one: a list it
+  // would refuse to start with is refused here even when nothing is added.
+  await refuseDataDirInRepos(dataDir, [...current.repos, root], runner);
+  if (listed(current.repos, root)) return { root, added: false, configPath: file };
 
-  const existing = readExisting(file);
-  const raw = existing === null ? {} : (JSON.parse(existing.source) as Record<string, unknown>);
-  const repos = Array.isArray(raw.repos) ? (raw.repos as unknown[]) : [];
-  const source = `${JSON.stringify({ ...raw, repos: [...repos, root] }, null, 2)}\n`;
-  // Checked as the daemon will read it, so what is written is never a file
-  // that stops the next start.
-  parseConfigFile(source, file);
-
+  // Created only now, once nothing is refused: a data dir inside a repository
+  // must not be made there by the command that refuses it.
   ensureDataDir(dataDir, logger);
-  const staging = `${file}.${String(process.pid)}.tmp`;
+  return withConfigLock(dataDir, () => {
+    // Read again under the lock, so two `init`s at once both land rather than
+    // the second replacing the file with a list that lacks the first's repo.
+    const existing = readExisting(file);
+    const raw =
+      existing === null ? {} : (JSON.parse(withoutBom(existing.source)) as Record<string, unknown>);
+    const repos = Array.isArray(raw.repos) ? (raw.repos as unknown[]) : [];
+    if (
+      listed(
+        repos.filter((repo) => typeof repo === 'string'),
+        root,
+      )
+    ) {
+      return { root, added: false, configPath: file };
+    }
+    const source = `${JSON.stringify({ ...raw, repos: [...repos, root] }, null, 2)}\n`;
+    // Checked as the daemon will read it, so what is written is never a file
+    // that stops the next start.
+    parseConfigFile(source, file);
+
+    // Random rather than the pid: a crash leaves the staging file behind.
+    const staging = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      writeFileSync(staging, source, { mode: CONFIG_FILE_MODE });
+      // Set after the write: a create is filtered through the umask, which
+      // would narrow a file the user had opened up.
+      chmodSync(staging, existing?.mode ?? CONFIG_FILE_MODE);
+      renameSync(staging, file);
+    } catch (error) {
+      rmSync(staging, { force: true });
+      throw unwritable(dataDir, file, error);
+    }
+    return { root, added: true, configPath: file };
+  });
+}
+
+/**
+ * Run `body` holding the data dir's config lock.
+ *
+ * An exclusive SQLite transaction on a file of its own, as the data dir's own
+ * hold is: the kernel releases it however the holder exits, so a crashed
+ * `init` never leaves a lock someone has to delete. Separate from the data
+ * dir's hold, which a running daemon keeps for its whole life.
+ */
+function withConfigLock<T>(dataDir: string, body: () => T): T {
+  let db: DatabaseSync;
   try {
-    writeFileSync(staging, source, { mode: existing?.mode ?? CONFIG_FILE_MODE });
-    renameSync(staging, file);
-  } catch (error) {
-    rmSync(staging, { force: true });
-    throw new InterlockError('CONFIG_INVALID', 'The config file could not be written', {
-      cause: error,
-      details: { path: file },
-      remedy: `Check that ${dataDir} is a directory this user can write.`,
+    db = new DatabaseSync(join(dataDir, CONFIG_LOCK_FILENAME), {
+      timeout: CONFIG_LOCK_TIMEOUT_MS,
     });
+    db.exec('BEGIN EXCLUSIVE');
+  } catch (error) {
+    if ((error as { errcode?: number }).errcode === SQLITE_BUSY) {
+      throw new InterlockError('CONFIG_INVALID', 'The config file is being changed elsewhere', {
+        cause: error,
+        details: { dataDir },
+        remedy: 'Wait for the other `interlock init` to finish, then run this one again.',
+      });
+    }
+    throw unwritable(dataDir, configPath(dataDir), error);
   }
-  return { root, added: true, configPath: file };
+  try {
+    return body();
+  } finally {
+    db.close();
+  }
+}
+
+function unwritable(dataDir: string, file: string, cause: unknown): InterlockError {
+  return new InterlockError('CONFIG_INVALID', 'The config file could not be written', {
+    cause,
+    details: { path: file },
+    remedy: `Check that ${dataDir} is a directory this user can write.`,
+  });
+}
+
+/** The leading byte-order mark the config loader also accepts. */
+function withoutBom(source: string): string {
+  return source.startsWith('\uFEFF') ? source.slice(1) : source;
+}
+
+function listed(repos: readonly string[], root: string): boolean {
+  return repos.some((repo) => sameDirectory(repo, root));
 }
 
 /** The file as it stands and its mode, or null when there is none yet. */

@@ -52,6 +52,8 @@ describe('watching a repository', () => {
     execFileSync('git', ['init', '-q', '-b', 'main', root], { stdio: 'pipe' });
     git(root, 'config', 'user.name', 'Interlock Test');
     git(root, 'config', 'user.email', 'test@example.invalid');
+    git(root, 'config', 'maintenance.auto', 'false');
+    git(root, 'config', 'gc.auto', '0');
     writeFileSync(join(root, 'a.ts'), 'export const a = 1;\n');
     git(root, 'add', '-A');
     git(root, 'commit', '-qm', 'base');
@@ -72,7 +74,7 @@ describe('watching a repository', () => {
     expect(outcome).toEqual({ root, added: true, configPath: configPath(dataDir) });
     expect(loadConfig(dataDir).repos).toEqual([root]);
     expect(statSync(configPath(dataDir)).mode & 0o777).toBe(0o600);
-    expect(readdirSync(dataDir)).toEqual(['config.json']);
+    expect(readdirSync(dataDir).sort()).toEqual(['config.json', 'config.lock']);
     expect(fingerprint()).toBe(before);
   });
 
@@ -118,6 +120,55 @@ describe('watching a repository', () => {
     const written = JSON.parse(readFileSync(configPath(dataDir), 'utf8')) as unknown;
     expect(written).toEqual({ repos: [other, root], scheduler: { debounceMs: 1500 } });
     expect(statSync(configPath(dataDir)).mode & 0o777).toBe(0o640);
+  });
+
+  it('keeps the file mode under a umask that would narrow it', async () => {
+    mkdirSync(dataDir);
+    writeFileSync(configPath(dataDir), JSON.stringify({ repos: [] }));
+    chmodSync(configPath(dataDir), 0o640);
+    const umask = process.umask(0o077);
+    try {
+      await watchRepository(dataDir, root, logger);
+    } finally {
+      process.umask(umask);
+    }
+
+    expect(statSync(configPath(dataDir)).mode & 0o777).toBe(0o640);
+  });
+
+  it('reads a file that starts with a byte-order mark, as the daemon does', async () => {
+    mkdirSync(dataDir);
+    writeFileSync(configPath(dataDir), `\uFEFF${JSON.stringify({ repos: [] })}`);
+
+    expect((await watchRepository(dataDir, root, logger)).added).toBe(true);
+    expect(loadConfig(dataDir).repos).toEqual([root]);
+  });
+
+  it('keeps both of two repositories added at once', async () => {
+    const other = join(base, 'other');
+    execFileSync('git', ['init', '-q', '-b', 'main', other], { stdio: 'pipe' });
+
+    await Promise.all([
+      watchRepository(dataDir, root, logger),
+      watchRepository(dataDir, other, logger),
+    ]);
+
+    expect([...loadConfig(dataDir).repos].sort()).toEqual([other, root].sort());
+  });
+
+  it('refuses a data directory inside a repository already listed, even with nothing to add', async () => {
+    const inside = join(root, '.interlock-data');
+    mkdirSync(inside);
+    writeFileSync(configPath(inside), JSON.stringify({ repos: [root] }));
+    const other = join(base, 'other');
+    execFileSync('git', ['init', '-q', '-b', 'main', other], { stdio: 'pipe' });
+
+    for (const path of [root, other]) {
+      const error = await rejection(watchRepository(inside, path, logger));
+      expect(error.message).toBe('The data directory is inside a watched repository');
+    }
+    expect(loadConfig(inside).repos).toEqual([root]);
+    expect(readdirSync(inside)).toEqual(['config.json']);
   });
 
   it.each([

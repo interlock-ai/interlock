@@ -714,7 +714,11 @@ describe('scheduler', () => {
         component: 'analyzer:typecheck',
         message: `SANDBOX_UNAVAILABLE: pull refused for ${token}`,
       });
-      expect(scheduler.analysis(repoId)).toEqual({ checking: false, failing: null });
+      expect(scheduler.analysis(repoId)).toEqual({
+        checking: false,
+        failing: null,
+        unplanned: null,
+      });
 
       await changed(x);
       clock.advance(2_000);
@@ -733,7 +737,11 @@ describe('scheduler', () => {
       // Printed by `interlock status`, so a credential in it never is.
       expect(failing!.reason).not.toContain(token);
       expect(failing!.reason).toContain('SANDBOX_UNAVAILABLE');
-      expect(scheduler.analysis(ulid<RepoId>())).toEqual({ checking: false, failing: null });
+      expect(scheduler.analysis(ulid<RepoId>())).toEqual({
+        checking: false,
+        failing: null,
+        unplanned: null,
+      });
 
       // The environment comes back; no branch moves. The retry judges the pairs.
       const before = scheduler.stats.analysed;
@@ -741,7 +749,11 @@ describe('scheduler', () => {
       clock.advance(5_000);
       await settle();
       expect(scheduler.stats.analysed).toBe(before + 2);
-      expect(scheduler.analysis(repoId)).toEqual({ checking: false, failing: null });
+      expect(scheduler.analysis(repoId)).toEqual({
+        checking: false,
+        failing: null,
+        unplanned: null,
+      });
     });
 
     it('caps the backoff', async () => {
@@ -838,6 +850,52 @@ describe('scheduler', () => {
       clock.advance(2_000);
       await settle();
       expect(scheduler.stats.analysed).toBe(1);
+    });
+
+    it('says which branches could not be planned, until a plan of them succeeds', async () => {
+      make();
+      const [x, y] = [branch(), branch()];
+      const token = `ghp_${'b'.repeat(36)}`;
+      plans.set(
+        x,
+        Promise.reject(new Error(`merge-base failed for ${token}`)) as unknown as PairPlan,
+      );
+      await changed(x);
+      clock.advance(2_000);
+      await settle();
+
+      const { checking, unplanned } = scheduler.analysis(repoId);
+      expect(checking).toBe(false);
+      expect(unplanned).toMatchObject({ branches: 1, since: new Date(clock.now()).toISOString() });
+      expect(unplanned!.reason).toContain('merge-base failed');
+      expect(unplanned!.reason).not.toContain(token);
+      expect(scheduler.analysis(ulid<RepoId>()).unplanned).toBeNull();
+
+      plans.set(x, { candidates: [], declined: 1 });
+      await changed(x);
+      clock.advance(2_000);
+      await settle();
+      expect(scheduler.analysis(repoId).unplanned).toBeNull();
+      void y;
+    });
+
+    it('forgets a branch that could not be planned once it is gone', async () => {
+      make();
+      const x = branch();
+      plans.set(x, Promise.reject(new Error('down')) as unknown as PairPlan);
+      await changed(x);
+      clock.advance(2_000);
+      await settle();
+      expect(scheduler.analysis(repoId).unplanned).not.toBeNull();
+
+      await bus.publish({
+        type: 'branch.disappeared',
+        repoId,
+        at: new Date(clock.now()).toISOString(),
+        branchRefId: x,
+        reason: 'deleted',
+      });
+      expect(scheduler.analysis(repoId).unplanned).toBeNull();
     });
   });
 

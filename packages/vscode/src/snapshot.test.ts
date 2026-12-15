@@ -24,7 +24,7 @@ const client = (repos: Record<string, { root: string; worktrees: string[] }>): D
       ]),
     sessions: () => Promise.resolve([]),
     findings: () => Promise.resolve([]),
-    analysis: () => Promise.resolve({ checking: false, failing: null }),
+    analysis: () => Promise.resolve({ checking: false, failing: null, unplanned: null }),
   }) as unknown as DaemonClient;
 
 describe('readSnapshot', () => {
@@ -42,6 +42,25 @@ describe('readSnapshot', () => {
       const snapshot = await readSnapshot(() => Promise.resolve(daemon), [folder], now);
       expect(snapshot.state === 'watching' && snapshot.repo.id).toBe(id);
     }
+  });
+
+  it('reads the analysis before the Findings, so a run landing between them is not read as clean', async () => {
+    const asked: string[] = [];
+    const ordered = {
+      ...daemon,
+      analysis: () => {
+        asked.push('analysis');
+        return Promise.resolve({ checking: false, failing: null, unplanned: null });
+      },
+      findings: () => {
+        asked.push('findings');
+        return Promise.resolve([]);
+      },
+    } as unknown as DaemonClient;
+
+    await readSnapshot(() => Promise.resolve(ordered), ['/w/one'], now);
+
+    expect(asked).toEqual(['analysis', 'findings']);
   });
 
   it('follows the editor’s folder order, not the daemon’s', async () => {

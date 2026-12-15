@@ -114,7 +114,7 @@ const watching = (overrides: Partial<Watching> = {}): Watching => ({
   branches: [branch(A, 'alice'), branch(B, 'bob')],
   sessions: [],
   findings: [],
-  analysis: { checking: false, failing: null },
+  analysis: { checking: false, failing: null, unplanned: null },
   takenAt: TAKEN,
   ...overrides,
 });
@@ -155,8 +155,24 @@ describe('the Conflicts view', () => {
     ]);
   });
 
+  it('says which branches could not be planned, never as clean silence', () => {
+    const unplanned = { branches: 2, since: AT, reason: 'git merge-base failed' };
+    const nodes = conflictNodes(
+      watching({ analysis: { checking: false, failing: null, unplanned } }),
+    );
+    expect(summary(nodes)).toEqual([
+      'Could not work out what to check for 2 branches — git merge-base failed',
+    ]);
+    expect(nodes[0]!.icon).toEqual({ id: 'warning', color: 'charts.yellow' });
+    expect(
+      statusOf(watching({ analysis: { checking: false, failing: null, unplanned } })),
+    ).toMatchObject({ text: '$(warning) Interlock: could not check' });
+  });
+
   it('says it is checking, not clean, while anything is left to judge', () => {
-    expect(conflictNodes(watching({ analysis: { checking: true, failing: null } }))).toEqual([
+    expect(
+      conflictNodes(watching({ analysis: { checking: true, failing: null, unplanned: null } })),
+    ).toEqual([
       expect.objectContaining({
         label: 'Checking branches…',
         description: '2 branches watched',
@@ -170,6 +186,7 @@ describe('the Conflicts view', () => {
       watching({
         analysis: {
           checking: false,
+          unplanned: null,
           failing: {
             pairs: 1,
             failures: 3,
@@ -504,14 +521,15 @@ describe('the status bar', () => {
     expect(statusOf(watching({ findings: [finding({ status: 'stale' })] })).text).toBe(
       '$(sync~spin) Interlock: re-checking',
     );
-    expect(statusOf(watching({ analysis: { checking: true, failing: null } })).text).toBe(
-      '$(sync~spin) Interlock: checking…',
-    );
+    expect(
+      statusOf(watching({ analysis: { checking: true, failing: null, unplanned: null } })).text,
+    ).toBe('$(sync~spin) Interlock: checking…');
     expect(
       statusOf(
         watching({
           analysis: {
             checking: false,
+            unplanned: null,
             failing: {
               pairs: 1,
               failures: 1,

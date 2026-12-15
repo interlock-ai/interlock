@@ -113,6 +113,15 @@ export interface AnalysisState {
   /** Something in the repository is not judged yet, so no Findings is not yet "clean". */
   readonly checking: boolean;
   readonly failing: AnalysisFailure | null;
+  /** Branches whose pairs could not be worked out, so none of them was looked at. */
+  readonly unplanned: UnplannedBranches | null;
+}
+
+export interface UnplannedBranches {
+  readonly branches: number;
+  readonly since: string;
+  /** Why the newest failed: the daemon's words, already redacted. */
+  readonly reason: string;
 }
 
 /** Pairs whose newest run could not judge them, each backing off before it runs again. */
@@ -595,11 +604,21 @@ export function parseAnalysis(value: unknown, path: string): AnalysisState {
   if (!isRecord(value)) throw invalid('analysis');
   if (typeof value.checking !== 'boolean') throw invalid('checking');
   const checking = value.checking;
-  if (value.failing === null) return { checking, failing: null };
+  let unplanned: UnplannedBranches | null = null;
+  if (value.unplanned !== null) {
+    if (!isRecord(value.unplanned)) throw invalid('unplanned');
+    unplanned = {
+      branches: atLeastOne(value.unplanned.branches, 'unplanned.branches'),
+      since: instant(value.unplanned.since, 'unplanned.since'),
+      reason: text(value.unplanned.reason, 'unplanned.reason'),
+    };
+  }
+  if (value.failing === null) return { checking, failing: null, unplanned };
   if (!isRecord(value.failing)) throw invalid('failing');
   const fields = value.failing;
   return {
     checking,
+    unplanned,
     failing: {
       pairs: atLeastOne(fields.pairs, 'failing.pairs'),
       failures: atLeastOne(fields.failures, 'failing.failures'),

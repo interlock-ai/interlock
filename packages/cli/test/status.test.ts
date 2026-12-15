@@ -564,6 +564,7 @@ describe('interlock status', () => {
       it('says which could not be checked and why, as neither clean nor a conflict', async () => {
         const failing = {
           checking: false,
+          unplanned: null,
           failing: {
             pairs: 2,
             failures: 3,
@@ -578,7 +579,7 @@ describe('interlock status', () => {
           ...base,
           '/api/repos/one/analysis': {
             status: 200,
-            body: { analysis: { checking: false, failing: null } },
+            body: { analysis: { checking: false, failing: null, unplanned: null } },
           },
           '/api/repos/two/analysis': { status: 200, body: { analysis: failing } },
         });
@@ -595,9 +596,38 @@ describe('interlock status', () => {
         expect(await status('--data-dir', dataDir, '--json')).toBe(0);
         const parsed = JSON.parse(stdout()) as { repos: { analysis: unknown }[] };
         expect(parsed.repos.map((repo) => repo.analysis)).toStrictEqual([
-          { checking: false, failing: null },
+          { checking: false, failing: null, unplanned: null },
           failing,
         ]);
+      });
+
+      it('says which branches could not be planned, and why, as neither clean nor a conflict', async () => {
+        const unplanned = {
+          checking: false,
+          failing: null,
+          unplanned: {
+            branches: 1,
+            since: '2026-11-27T10:00:00.000Z',
+            reason: 'git merge-base failed\u001b[2J',
+          },
+        };
+        await serve({
+          ...base,
+          '/api/repos/one/analysis': { status: 200, body: { analysis: unplanned } },
+          '/api/repos/two/analysis': {
+            status: 200,
+            body: { analysis: { checking: false, failing: null, unplanned: null } },
+          },
+        });
+
+        expect(await status('--data-dir', dataDir)).toBe(0);
+        const [one, two] = stdout().split('/work/two');
+        expect(one).toContain(
+          'warning: could not work out which pairs to check for 1 branch since 2026-11-27 10:00 UTC: git merge-base failed',
+        );
+        expect(one).toContain('not clean and not a conflict: their pairs were not looked at');
+        expect(two).not.toContain('could not work out');
+        expect(stdout()).not.toContain('\u001b');
       });
 
       it('says once that it cannot tell, rather than leave the pairs looking checked', async () => {
@@ -632,11 +662,11 @@ describe('interlock status', () => {
           ...base,
           '/api/repos/one/analysis': {
             status: 200,
-            body: { analysis: { checking: false, failing } },
+            body: { analysis: { checking: false, failing, unplanned: null } },
           },
           '/api/repos/two/analysis': {
             status: 200,
-            body: { analysis: { checking: false, failing: null } },
+            body: { analysis: { checking: false, failing: null, unplanned: null } },
           },
         });
 

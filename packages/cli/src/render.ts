@@ -156,10 +156,20 @@ export function durationText(ms: number): string {
  * as one of them, when nothing was decided either way.
  */
 function analysisLines(analysis: AnalysisState): string[] {
-  if (analysis.failing === null) return [];
+  const lines: string[] = [];
+  if (analysis.unplanned !== null) {
+    const { branches, since, reason } = analysis.unplanned;
+    const many = branches === 1 ? 'branch' : 'branches';
+    lines.push(
+      `  warning: could not work out which pairs to check for ${String(branches)} ${many} since ${utcMinute(since)}: ${safeText(reason)}`,
+      `  not clean and not a conflict: their pairs were not looked at, and are again when the ${many} next change`,
+    );
+  }
+  if (analysis.failing === null) return lines;
   const { pairs, failures, since, retryAt, component, reason } = analysis.failing;
   const many = pairs === 1 ? 'pair' : 'pairs';
   return [
+    ...lines,
     // The reason is the daemon's account of a tool's error, which can quote a
     // path the repository named.
     `  warning: could not check ${String(pairs)} ${many} since ${utcMinute(since)} (${String(failures)} attempt${failures === 1 ? '' : 's'} in a row), next attempt ${utcMinute(retryAt)}: ${safeText(component)}: ${safeText(reason)}`,

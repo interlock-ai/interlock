@@ -97,11 +97,24 @@ export function conflictNodes(snapshot: Snapshot): Node[] {
       icon: { id: 'warning', color: YELLOW },
     });
   }
+  const unplanned = snapshot.analysis.unplanned;
+  if (unplanned !== null) {
+    nodes.push({
+      id: 'analysis-unplanned',
+      label: `Could not work out what to check for ${plural(unplanned.branches, 'branch', 'branches')}`,
+      description: oneLine(unplanned.reason),
+      tooltip: {
+        text: `Which pairs to merge could not be worked out, so none of them was checked. They are tried again when the ${unplanned.branches === 1 ? 'branch' : 'branches'} next change.`,
+        code: unplanned.reason,
+      },
+      icon: { id: 'warning', color: YELLOW },
+    });
+  }
   if (snapshot.findings.length === 0) {
     // Clean only once something was judged and nothing is left to judge: an
     // empty list before then is "not looked yet", and beside a failure it is
     // "could not look".
-    if (failing !== null) return nodes;
+    if (failing !== null || unplanned !== null) return nodes;
     if (snapshot.analysis.checking) {
       nodes.push({
         id: 'checking',
@@ -417,7 +430,7 @@ export function statusOf(snapshot: Snapshot | null): Status {
           command: focus,
         };
       }
-      if (snapshot.analysis.failing !== null) {
+      if (snapshot.analysis.failing !== null || snapshot.analysis.unplanned !== null) {
         return {
           text: '$(warning) Interlock: could not check',
           tooltip: `Some pairs of the ${branches} could not be checked, so they are not known to be clean. Click for why.`,

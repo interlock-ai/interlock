@@ -61,10 +61,14 @@ export async function readSnapshot(
       const match = repos.find(({ roots }) => roots.some((root) => within(folder, root)));
       if (match === undefined) continue;
       const { repo, branches } = match;
-      const [sessions, findings, analysis] = await Promise.all([
+      // The analysis first, then the Findings: a run's Findings are stored
+      // before it stops counting as checking, so whatever the analysis calls
+      // done is in a list read after it. Read the other way round, a run
+      // landing between the two reads as finished with nothing found.
+      const analysis = await client.analysis(repo.id);
+      const [sessions, findings] = await Promise.all([
         client.sessions(repo.id),
         client.findings(repo.id),
-        client.analysis(repo.id),
       ]);
       return { state: 'watching', repo, branches, sessions, findings, analysis, takenAt: now() };
     }

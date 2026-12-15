@@ -15,6 +15,23 @@ a second of a Finding.
       **What:** the tasks below are one line each. Rewrite them to the depth of `m1-watcher-and-git-core.md` — per-task edge cases, failure modes, the tests each needs, and the constraints it can breach by accident.
       **Done when:** every task below carries a `Done when` naming an observable check, and nothing in it contradicts what earlier milestones learned.
 
+- [ ] **Open Findings over the API**
+      **Files:** `packages/daemon/src/api/`, `packages/cli/src/client/`, `packages/daemon/test/api.test.ts`
+      **What:** `GET /api/repos/:id/findings` answers the repository's live Findings — open ones first, in `rankFindings` order, then stale ones — and `GET /api/findings/:id` answers one with its full evidence. The CLI's `DaemonClient` gains `findings` and `finding`. Moved ahead of M5 and the rest of M6 on purpose: the editor sidebar reads it, and M5's `get_conflicts_for_my_branch` reads the same list, so building it first builds it once.
+      **Done when:** a Finding the scheduler raised in the background is listed without anyone running `interlock check`; a dismissed or resolved one is not; an unknown repository is `REPO_NOT_FOUND` and an id that is no ULID is `API_REQUEST_INVALID`; both routes answer `GET` alone and sit behind the token like every other.
+      **Constraints:** the list is the store's, not a re-run. A route that answered an empty list before anything had been judged would say "no conflicts" for "not looked yet"; the sidebar says which by reading `analysis` beside it.
+
+- [ ] **`interlock init`: watch a repository**
+      **Files:** `packages/cli/src/commands/init.ts`, `packages/cli/test/init.test.ts`
+      **What:** the watching half of `interlock init`, split from the agent half below. It adds the repository holding a path (the current directory by default) to `repos` in the data dir's `config.json`, keeping every other key, and says that a running daemon picks it up on its next start. Moved ahead with the sidebar: watching a repository otherwise means hand-editing a JSON file, which no demo and no first run should need.
+      **Done when:** a second run is a no-op that says so; a path in no repository, and a config file that does not parse or validate, are refused without writing anything; the file is replaced atomically and keeps its mode; the repository itself is never written — `user-repo-untouched` holds with `init` run against it.
+
+- [ ] **Editor sidebar**
+      **Files:** `packages/vscode/`, `vitest.config.ts`, `tsconfig.json`, `tsconfig.check.json`
+      **What:** a VS Code extension, per ADR-0009: an Interlock view in the activity bar with three sections — **Conflicts** (each Finding, coloured by severity, with each branch's half one click from the line in that branch's worktree), **Branches** (what the watcher sees: each branch, its uncommitted files, its agent session), and **Activity** (what changed since the last poll, newest first). A status-bar item reads green with no conflicts, red with any; the conflicting lines are highlighted in an open editor; a new Finding raises a notification. Commands start and stop the daemon and watch the open folder through the CLI.
+      **Done when:** with the daemon watching a repository and two worktrees editing the same line, the Finding appears in the sidebar and the status bar turns red with no command run, and clears when one side backs out; with the daemon stopped, the view says so and offers to start it. The view model is unit-tested; the extension is driven end to end against a real daemon with the editor host faked.
+      **Constraints:** repository text reaches the editor as text — no trusted Markdown, no command links built from a Finding. The extension never writes a watched repository and never reads the store.
+
 - [ ] **Bring the dashboard back into the build**
       **Files:** `packages/dashboard/package.json`, `pnpm-workspace.yaml`, `tsconfig.json`, `vitest.config.ts`
       **What:** install react, react-dom, vite, `@vitejs/plugin-react`, the type packages, jsdom and testing-library, then re-add the package to the workspace, the solution tsconfig and the Vitest projects. It was excluded from all three because it declared no dependencies.
@@ -40,9 +57,9 @@ a second of a Finding.
       **Files:** `packages/daemon/src/api/`, `packages/dashboard/src/lib/api.ts`
       **Done when:** a Finding appears without a refresh, under a second.
 
-- [ ] **`interlock init`**
+- [ ] **`interlock init`: agent hooks and MCP config**
       **Files:** `packages/cli/src/commands/`
-      **What:** set up a repo including agent hooks and the MCP config.
+      **What:** set up a repo's agent hooks and the MCP config, on top of the watching half above.
       **Done when:** under two minutes on a repo the tool has never seen.
 
 - [ ] **Daemon UX**

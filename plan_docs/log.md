@@ -4,6 +4,10 @@ Short entries: done, decided, blocked. Newest first.
 
 ---
 
+## 2026-12-15 — editor sidebar moved ahead
+
+- **Decided — reorder:** three M6 tasks run now, ahead of M4 and M5: _Open Findings over the API_, the watching half of `interlock init`, and a new _Editor sidebar_ (ADR-0009). The daemon raises Findings in the background and nothing showed them; `interlock check` re-runs a pair when asked, so it cannot show that anything was found unasked. M3's remaining tasks and M4 onward are unchanged.
+
 ## 2026-12-12 — build analyzer
 
 - **Added `packages/core/src/analyzers/build.ts` (`createBuildAnalyzer`):** detects the repository's build command via `detectToolchain`, executes it in the Docker `SandboxRunner` against the pair's pool slot (`needsSlot: true`), filters out pre-existing failures via `checkBaseline` / `diffBuildOutputs`, and raises a `merge-breaks-build` Finding with redacted `ProcessOutputEvidence` (bounded to `MAX_TOOL_OUTPUT_CHARS`), parsed `SourceLocation`s, conservative branch attribution, and `buildFindingKey` / `buildFindingContent` helpers.
